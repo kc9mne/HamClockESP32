@@ -17,7 +17,7 @@
 #include "gps.h"
 #include "greyline.h"
 #include "icons.h"
-#include "iss.h"
+#include "sat.h"
 #include "lvgl.h"
 #include "net.h"
 #include "psk.h"
@@ -92,9 +92,7 @@ static uint32_t s_station_gen = UINT32_MAX;
 #define ISS_TRACK_AHEAD_S  (90 * 60)
 #define ISS_TRACK_STEP_S   30
 #define ISS_MAP_EVERY_S    15     // repaint cadence while the overlay is on (footprint keeps up)
-#define ISS_MIN_PASS_EL    10.0f  // passes lower than this aren't worth listing
 static bool s_iss_on;
-static lv_obj_t *s_iss_dot, *s_iss_label;
 
 // Map layers the user can switch on and off (buttons along the top-right of the map).
 static bool s_psk_on = true, s_dx_on = true, s_pota_on = true;   // s_psk_on: PSK dots on the map
@@ -116,10 +114,8 @@ static lv_obj_t *s_pota_lbl[POTA_LABELS];
 static dx_spot_t *s_dx_spots;      // PSRAM scratch copy
 static uint32_t s_dx_drawn_gen = UINT32_MAX;
 static lv_obj_t *s_dx_lbl[DX_LABELS];
-static iss_pass_t s_pass;
-static bool s_pass_valid;
-static time_t s_pass_at;          // when s_pass was computed (0 = recompute)
-static bool s_iss_was_ready;
+static uint32_t s_sat_seen_gen = UINT32_MAX;
+static lv_obj_t *s_sat_dot[SAT_MAX_SEL], *s_sat_lbl[SAT_MAX_SEL];   // markers for selected satellites
 
 // Station editor (tap the callsign)
 static lv_obj_t *s_edit_layer, *s_ta_call, *s_ta_grid, *s_edit_err, *s_kb;
@@ -209,14 +205,14 @@ static void paint_line(int x0, int y0, int x1, int y1, uint16_t c)
     }
 }
 
-static void paint_iss(time_t now)
+static void paint_sat_track(int idx, time_t now)
 {
     const uint16_t past = to565(0x9AA4B0), ahead = to565(0xFFE14D), foot = to565(0xCFE6FF);
     double lat, lon, alt;
     int px = 0, py = 0;
     bool have_prev = false;
     for (time_t t = now - ISS_TRACK_BACK_S; t <= now + ISS_TRACK_AHEAD_S; t += ISS_TRACK_STEP_S) {
-        if (!iss_position(t, &lat, &lon, &alt)) return;
+        if (!sat_position(idx, t, &lat, &lon, &alt)) return;
         int x, y;
         greyline_project(lat, lon, &x, &y);
         // Skip the segment that wraps from one edge of the map to the other.
@@ -226,8 +222,8 @@ static void paint_iss(time_t now)
         px = x; py = y; have_prev = true;
     }
 
-    // Footprint: everywhere the ISS is above the horizon, a small circle on the sphere.
-    if (!iss_position(now, &lat, &lon, &alt)) return;
+    // Footprint: everywhere the satellite is above the horizon, a small circle on the sphere.
+    if (!sat_position(idx, now, &lat, &lon, &alt)) return;
     const double r = M_PI / 180.0, re = 6371.0;
     double rho = acos(re / (re + alt));
     double la1 = lat * r, lo1 = lon * r;
@@ -344,8 +340,9 @@ static void update_map(time_t now, bool valid)
     }
     s_pota_drawn_gen = pota_generation();
     place_pota_labels(npota);
-    if (s_iss_on && valid && iss_ready()) {
-        paint_iss(now);
+    int feat = sat_featured();
+    if (s_iss_on && valid && feat >= 0) {
+        paint_sat_track(feat, now);
     }
     lv_image_cache_drop(&s_map_dsc);
     lv_obj_invalidate(s_map_img);
@@ -369,40 +366,34 @@ static void fmt_hm(char *buf, size_t n, time_t t)
 
 static void update_iss_line(time_t now)
 {
-    if (!iss_ready()) {
-        lv_label_set_text(s_info_iss, "ISS  waiting for orbit data");
+    sat_info_t info;
+    int feat = sat_featured();
+    if (feat < 0 || !sat_info(feat, &info)) {
+        lv_label_set_text(s_info_iss, sat_count() ? "SAT  pick one on the Satellites page" : "SAT  waiting for orbit data");
         lv_obj_set_style_text_color(s_info_iss, lv_color_hex(COL_DIM), 0);
         return;
     }
-    // A full 24 h search takes a moment, so cache it and redo it after the pass or every 10 min.
-    if (!s_pass_at || (s_pass_valid && now >= s_pass.los) || now - s_pass_at >= 600) {
-        int64_t t0 = esp_timer_get_time();
-        s_pass_valid = s_de_valid && iss_next_pass(now, s_de_lat, s_de_lon, ISS_MIN_PASS_EL, &s_pass);
-        s_pass_at = now;
-        if (s_pass_valid) {
-            ESP_LOGI(TAG, "next ISS pass in %ld min, max %.0f deg, %ld min long (search %lld ms)",
-                     (long)(s_pass.aos - now) / 60, s_pass.max_el, (long)(s_pass.los - s_pass.aos) / 60,
-                     (esp_timer_get_time() - t0) / 1000);
-        }
-    }
-    if (!s_pass_valid) {
-        lv_label_set_text(s_info_iss, "ISS  no pass over 10\xC2\xB0 today");
+    const sat_pass_t *ps = &info.pass;
+    if (info.have_pass && now >= ps->los) sat_recompute();   // that pass is over; find the next
+    if (!info.have_pass) {
+        lv_label_set_text_fmt(s_info_iss, "%s  no pass over 10\xC2\xB0 today", info.name);
         lv_obj_set_style_text_color(s_info_iss, lv_color_hex(COL_DIM), 0);
         return;
     }
     char hm[8];
-    if (now >= s_pass.aos && now < s_pass.los) {
-        fmt_hm(hm, sizeof(hm), s_pass.los);
-        lv_label_set_text_fmt(s_info_iss, "ISS  UP  %d\xC2\xB0  til %s", (int)(s_pass.max_el + 0.5f), hm);
+    if (now >= ps->aos && now < ps->los) {
+        fmt_hm(hm, sizeof(hm), ps->los);
+        lv_label_set_text_fmt(s_info_iss, "%s  UP  %d\xC2\xB0  til %s", info.name, (int)(ps->max_el + 0.5f), hm);
         lv_obj_set_style_text_color(s_info_iss, lv_color_hex(COL_GOOD), 0);
         return;
     }
-    long mins = (long)(s_pass.aos - now + 59) / 60;
-    fmt_hm(hm, sizeof(hm), s_pass.aos);
+    long mins = (long)(ps->aos - now + 59) / 60;
+    fmt_hm(hm, sizeof(hm), ps->aos);
     if (mins < 60) {
-        lv_label_set_text_fmt(s_info_iss, "ISS  %s  %d\xC2\xB0  in %ldm", hm, (int)(s_pass.max_el + 0.5f), mins);
+        lv_label_set_text_fmt(s_info_iss, "%s  %s  %d\xC2\xB0  in %ldm", info.name, hm, (int)(ps->max_el + 0.5f), mins);
     } else {
-        lv_label_set_text_fmt(s_info_iss, "ISS  %s  %d\xC2\xB0  in %ldh%02ldm", hm, (int)(s_pass.max_el + 0.5f), mins / 60, mins % 60);
+        lv_label_set_text_fmt(s_info_iss, "%s  %s  %d\xC2\xB0  in %ldh%02ldm", info.name, hm, (int)(ps->max_el + 0.5f),
+                              mins / 60, mins % 60);
     }
     lv_obj_set_style_text_color(s_info_iss, lv_color_hex(mins <= 15 ? COL_WARN : COL_TEXT), 0);
 }
@@ -884,7 +875,7 @@ static void apply_station(void)
         lv_obj_add_flag(s_de_label, LV_OBJ_FLAG_HIDDEN);
     }
     s_band_daytime = -1;   // re-evaluate day/night at the new location
-    s_pass_at = 0;         // recompute the ISS pass for the new location
+    sat_recompute();       // passes depend on where we are
 }
 
 // In GPS mode the station grid follows the receiver (6-character square, so a few km of movement).
@@ -1015,18 +1006,32 @@ static void open_editor(lv_event_t *e)
 
 static void update_iss_marker(time_t now)
 {
-    double lat, lon, alt;
-    if (!s_iss_on || !iss_ready() || !iss_position(now, &lat, &lon, &alt)) {
-        lv_obj_add_flag(s_iss_dot, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_iss_label, LV_OBJ_FLAG_HIDDEN);
-        return;
+    int used = 0;
+    if (s_iss_on) {
+        int n = sat_count();
+        for (int i = 0; i < n && used < SAT_MAX_SEL; i++) {
+            sat_info_t info;
+            double lat, lon, alt;
+            if (!sat_info(i, &info) || !info.selected || !sat_position(i, now, &lat, &lon, &alt)) continue;
+            lv_obj_t *dot = s_sat_dot[used], *lbl = s_sat_lbl[used];
+            // The featured satellite is a bigger white dot; the others small and cyan.
+            int size = info.featured ? 14 : 10;
+            lv_obj_set_size(dot, size, size);
+            lv_obj_set_style_bg_color(dot, lv_color_hex(info.featured ? 0xFFFFFF : 0x5CD0FF), 0);
+            place_on_map(dot, lat, lon);
+            lv_label_set_text(lbl, info.name);
+            int x, y;
+            greyline_project(lat, lon, &x, &y);
+            lv_obj_set_pos(lbl, x > MAP_W - 70 ? x - 64 : x + 9, MAP_Y + y - 20);
+            lv_obj_remove_flag(dot, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(lbl, LV_OBJ_FLAG_HIDDEN);
+            used++;
+        }
     }
-    lv_obj_remove_flag(s_iss_dot, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(s_iss_label, LV_OBJ_FLAG_HIDDEN);
-    place_on_map(s_iss_dot, lat, lon);
-    int x, y;
-    greyline_project(lat, lon, &x, &y);
-    lv_obj_set_pos(s_iss_label, x > MAP_W - 50 ? x - 40 : x + 10, MAP_Y + y - 20);
+    for (int i = used; i < SAT_MAX_SEL; i++) {
+        lv_obj_add_flag(s_sat_dot[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_sat_lbl[i], LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 typedef struct { bool *flag; const char *key; } layer_t;
@@ -1135,20 +1140,21 @@ static void build_layers(lv_obj_t *scr)
         lv_obj_add_flag(s_dx_lbl[i], LV_OBJ_FLAG_HIDDEN);
     }
 
-    s_iss_dot = make_dot(scr, 14, 0xFFFFFF, 0x1A1A1A);
-    s_iss_label = make_label(scr, &lv_font_montserrat_14, COL_TEXT, 0, 0);
-    lv_label_set_text(s_iss_label, "ISS");
-    lv_obj_set_style_bg_color(s_iss_label, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(s_iss_label, LV_OPA_50, 0);
-    lv_obj_set_style_pad_hor(s_iss_label, 3, 0);
-    lv_obj_add_flag(s_iss_dot, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(s_iss_label, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < SAT_MAX_SEL; i++) {
+        s_sat_dot[i] = make_dot(scr, 10, 0x5CD0FF, 0x1A1A1A);
+        s_sat_lbl[i] = make_label(scr, &lv_font_montserrat_14, COL_TEXT, 0, 0);
+        lv_obj_set_style_bg_color(s_sat_lbl[i], lv_color_hex(0x000000), 0);
+        lv_obj_set_style_bg_opa(s_sat_lbl[i], LV_OPA_50, 0);
+        lv_obj_set_style_pad_hor(s_sat_lbl[i], 3, 0);
+        lv_obj_add_flag(s_sat_dot[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_sat_lbl[i], LV_OBJ_FLAG_HIDDEN);
+    }
 
     // Top-right corner of the map, over the Arctic Ocean.
     make_psk_button(scr, DISPLAY_W - 248);
     make_layer_button(scr, "DX", DISPLAY_W - 186, &dx);
     make_layer_button(scr, "POTA", DISPLAY_W - 124, &pota);
-    make_layer_button(scr, "ISS", DISPLAY_W - 62, &iss);
+    make_layer_button(scr, "SAT", DISPLAY_W - 62, &iss);
 }
 
 // ---------------- Wi-Fi dialog ----------------
@@ -1387,9 +1393,9 @@ static void tick_cb(lv_timer_t *t)
     if (now % 10 == 0) {
         follow_gps_location();
     }
-    if (iss_ready() != s_iss_was_ready) {   // orbit data just arrived: show the pass and track now
-        s_iss_was_ready = iss_ready();
-        s_pass_at = 0;
+    if (sat_generation() != s_sat_seen_gen) {   // new elements, passes or selection: redraw now
+        s_sat_seen_gen = sat_generation();
+        update_iss_marker(now);
         s_last_map = 0;
     }
     update_header(now, valid);
@@ -1550,6 +1556,7 @@ esp_err_t ui_start(void)
     // Swipe left/right between the clock and the other pages.
     pages_init(scr);
     page_dxlist_build();
+    page_sats_build();
     page_spacewx_build();
     page_bandplan_build();
     page_beacons_build();

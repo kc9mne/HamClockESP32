@@ -26,3 +26,4 @@ void page_dxlist_build(void);
 void page_spacewx_build(void);
 void page_bandplan_build(void);
 void page_radar_build(void);
+void page_sats_build(void);

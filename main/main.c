@@ -10,7 +10,7 @@
 #include "esp_log.h"
 #include "gps.h"
 #include "greyline.h"
-#include "iss.h"
+#include "sat.h"
 #include "nvs_flash.h"
 #include "net.h"
 #include "pota.h"
@@ -50,7 +50,7 @@ void app_main(void)
     timesrc_start();   // after net_start: it turns SNTP on or off
     solar_start();
     psk_start();
-    iss_start();
+    sat_start();
     dx_start();
     pota_start();
     radar_start();

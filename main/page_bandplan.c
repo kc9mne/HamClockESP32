@@ -6,6 +6,8 @@
 // FCC rules; the markers and per-mode frequencies are common conventions, not rules.
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "display.h"
 #include "nvs.h"
@@ -19,7 +21,10 @@
 
 typedef struct { float lo, hi; uint32_t colour; } seg_t;
 typedef struct { float khz; const char *label; } mark_t;
-typedef struct { float lo, hi; } range_t;
+// Mode classes for privileges. 0 means "any mode" (General's ranges: the band's own CW/phone
+// segments already say what goes where).
+enum { M_CW = 1, M_DATA = 2, M_PHONE = 4, M_ANY = 0 };
+typedef struct { float lo, hi; uint8_t modes; } range_t;
 typedef struct { const char *mode, *freq; } use_t;
 
 enum { LIC_ALL, LIC_EXTRA, LIC_GENERAL, LIC_TECH, LIC_COUNT };
@@ -39,12 +44,12 @@ static const band_t s_bands[] = {
      {{1800, 2000}}, {{0, 0}},
      {{"CW", "1800-1843"}, {"CW QRP", "1810"}, {"WSPR", "1836.6"}, {"FT8", "1840"}, {"SSB", "1843-2000"}, {"AM", "1885"}}},
     {"80m", 3500, 4000, PSK_BAND_80, {{3500, 3600, COL_CW}, {3600, 4000, COL_PHONE}}, {{3573, "FT8"}, {3985, "SSB"}},
-     {{3525, 3600}, {3800, 4000}}, {{3525, 3600}},
+     {{3525, 3600}, {3800, 4000}}, {{3525, 3600, M_CW}},
      {{"CW", "3500-3600"}, {"CW QRP", "3560"}, {"WSPR", "3568.6"}, {"RTTY / data", "3570-3600"}, {"FT8", "3573"},
       {"FT4", "3575"}, {"JS8", "3578"}, {"SSB (US)", "3600-4000"}, {"DX window", "3790-3800"}, {"SSTV", "3845"},
       {"AM", "3885"}, {"SSB QRP", "3985"}}},
     {"40m", 7000, 7300, PSK_BAND_40, {{7000, 7125, COL_CW}, {7125, 7300, COL_PHONE}}, {{7074, "FT8"}, {7030, "QRP"}, {7200, "SSB"}},
-     {{7025, 7125}, {7175, 7300}}, {{7025, 7125}},
+     {{7025, 7125}, {7175, 7300}}, {{7025, 7125, M_CW}},
      {{"CW", "7000-7125"}, {"CW QRP", "7030"}, {"WSPR", "7038.6"}, {"FT4", "7047.5"}, {"PSK31", "7070"}, {"FT8", "7074"},
       {"JS8", "7078"}, {"RTTY / data", "7080-7125"}, {"SSB (US)", "7125-7300"}, {"SSTV", "7171"}, {"SSB QRP", "7285"},
       {"AM", "7290"}}},
@@ -62,7 +67,7 @@ static const band_t s_bands[] = {
      {{"CW", "18068-18110"}, {"CW QRP", "18086"}, {"FT8", "18100"}, {"FT4", "18104"}, {"WSPR", "18104.6"},
       {"NCDXF beacons", "18110"}, {"SSB", "18110-18168"}}},
     {"15m", 21000, 21450, PSK_BAND_15, {{21000, 21200, COL_CW}, {21200, 21450, COL_PHONE}}, {{21074, "FT8"}, {21150, "NCDXF"}, {21300, "SSB"}},
-     {{21025, 21200}, {21275, 21450}}, {{21025, 21200}},
+     {{21025, 21200}, {21275, 21450}}, {{21025, 21200, M_CW}},
      {{"CW", "21000-21200"}, {"CW QRP", "21060"}, {"PSK31", "21070"}, {"FT8", "21074"}, {"JS8", "21078"},
       {"RTTY", "21080-21100"}, {"WSPR", "21094.6"}, {"FT4", "21140"}, {"NCDXF beacons", "21150"},
       {"SSB (US)", "21200-21450"}, {"SSTV", "21340"}, {"SSB QRP", "21385"}}},
@@ -71,7 +76,7 @@ static const band_t s_bands[] = {
      {{"CW", "24890-24930"}, {"CW QRP", "24906"}, {"FT8", "24915"}, {"FT4", "24919"}, {"WSPR", "24924.6"},
       {"NCDXF beacons", "24930"}, {"SSB", "24930-24990"}}},
     {"10m", 28000, 29700, PSK_BAND_10, {{28000, 28300, COL_CW}, {28300, 29700, COL_PHONE}}, {{28074, "FT8"}, {28200, "NCDXF"}, {28400, "SSB"}, {29600, "FM"}},
-     {{28000, 29700}}, {{28000, 28500}},
+     {{28000, 29700}}, {{28000, 28300, M_CW | M_DATA}, {28300, 28500, M_CW | M_PHONE}},
      {{"CW", "28000-28300"}, {"CW QRP", "28060"}, {"FT8", "28074"}, {"JS8", "28078"}, {"RTTY", "28080-28150"},
       {"WSPR", "28124.6"}, {"FT4", "28180"}, {"NCDXF beacons", "28200"}, {"Beacons", "28200-28300"},
       {"SSB", "28300-29300"}, {"SSB QRP", "28385"}, {"SSTV", "28680"}, {"AM", "29000-29200"},
@@ -177,7 +182,62 @@ static void close_popup(lv_event_t *e)
     }
 }
 
-// Popup with the common frequencies for each mode on one band. Tap anywhere to close.
+// What kind of operating an entry in the popup is, for checking it against privileges.
+// Beacons, satellites and the like are listening frequencies: open to everyone.
+enum { K_CW, K_DATA, K_PHONE, K_ANY, K_LISTEN };
+static int classify(const char *mode)
+{
+    if (!strncmp(mode, "CW", 2)) return K_CW;   // before the beacon check: "CW / beacons" is CW
+    if (strstr(mode, "beacon") || strstr(mode, "Beacon") || strstr(mode, "Satellite")) return K_LISTEN;
+    if (strstr(mode, "SSB") || strstr(mode, "AM") || strstr(mode, "FM") || strstr(mode, "SSTV") ||
+        strstr(mode, "net") || strstr(mode, "DX window")) return K_PHONE;
+    if (!strncmp(mode, "Channel", 7)) return K_ANY;
+    if (strstr(mode, "FT") || strstr(mode, "JS8") || strstr(mode, "WSPR") || strstr(mode, "PSK") ||
+        strstr(mode, "RTTY") || strstr(mode, "MSK") || strstr(mode, "data")) return K_DATA;
+    return -1;   // a note, not a frequency
+}
+
+// "14000-14150" or "14074" -> kHz range. False if the text isn't a frequency.
+static bool parse_khz(const char *s, float *lo, float *hi)
+{
+    char *end;
+    *lo = strtof(s, &end);
+    if (end == s || *lo < 1000) return false;
+    *hi = *end == '-' ? strtof(end + 1, NULL) : *lo;
+    return *hi >= *lo;
+}
+
+// Clips [lo, hi] to the part this class may use for the given kind of operating.
+// Returns the allowed width (0 = none), with the clipped range in *alo/*ahi.
+static float allowed_part(const band_t *b, int kind, float lo, float hi, float *alo, float *ahi)
+{
+    const range_t *ranges = s_lic == LIC_GENERAL ? b->general : b->tech;
+    static const uint8_t need[] = {M_CW, M_DATA, M_PHONE, 0};
+    float best = 0;
+    for (int r = 0; r < 3 && ranges[r].hi > 0; r++) {
+        if (ranges[r].modes && kind < K_ANY && !(ranges[r].modes & need[kind])) continue;
+        float a = lo > ranges[r].lo ? lo : ranges[r].lo, z = hi < ranges[r].hi ? hi : ranges[r].hi;
+        bool point = lo == hi && lo >= ranges[r].lo && lo <= ranges[r].hi;
+        if (point || z > a) {
+            float w = point ? 1 : z - a;
+            if (w > best) {
+                best = w;
+                *alo = point ? lo : a;
+                *ahi = point ? hi : z;
+            }
+        }
+    }
+    return best;
+}
+
+static void fmt_khz(char *buf, size_t n, float lo, float hi)
+{
+    if (lo == hi) snprintf(buf, n, "%g", lo);
+    else snprintf(buf, n, "%g-%g", lo, hi);
+}
+
+// Popup with the common frequencies for each mode on one band, checked against the selected
+// licence class. Tap anywhere to close.
 static void show_band(const band_t *b)
 {
     if (s_popup) return;
@@ -205,12 +265,36 @@ static void show_band(const band_t *b)
     if (b->hi >= 10000) snprintf(title, sizeof(title), "%s   %.3f - %.3f MHz", b->name, b->lo / 1000, b->hi / 1000);
     else snprintf(title, sizeof(title), "%s   %.1f - %.1f MHz", b->name, b->lo / 1000, b->hi / 1000);
     text(p, &lv_font_montserrat_20, COL_TEXT, 16, 12, title);
-    text(p, &lv_font_montserrat_14, COL_DIM, n > 8 ? 470 : 260, 16, "kHz - tap to close");
+    static const char *lic_names[LIC_COUNT] = {"", "Extra", "General", "Tech"};
+    bool filter = s_lic == LIC_GENERAL || s_lic == LIC_TECH;
+    char sub[48];
+    snprintf(sub, sizeof(sub), filter ? "kHz, %s privileges" : "kHz - tap to close", lic_names[s_lic]);
+    if (s_lic == LIC_EXTRA) snprintf(sub, sizeof(sub), "kHz, Extra: all of it");
+    text(p, &lv_font_montserrat_14, COL_DIM, n > 8 ? 440 : 210, 16, sub);
     for (int i = 0; i < n; i++) {
         int col = n > 8 && i >= rows, row = col ? i - rows : i;
         int x = 16 + col * 330, y = 52 + row * 28;
         text(p, &lv_font_montserrat_14, COL_DIM, x, y, b->use[i].mode);
-        text(p, &lv_font_montserrat_20, COL_TEXT, x + 140, y - 3, b->use[i].freq);
+
+        // Normal: white. Partly yours: yellow, showing your part. Not yours: dimmed with a cross.
+        char freq[40];
+        strlcpy(freq, b->use[i].freq, sizeof(freq));
+        uint32_t colour = COL_TEXT;
+        float lo, hi, alo = 0, ahi = 0;
+        int kind = classify(b->use[i].mode);
+        if (filter && kind == K_LISTEN) {
+            snprintf(freq, sizeof(freq), "%s  listen", b->use[i].freq);
+        } else if (filter && kind >= 0 && parse_khz(b->use[i].freq, &lo, &hi)) {
+            float w = allowed_part(b, kind, lo, hi, &alo, &ahi);
+            if (w <= 0) {
+                snprintf(freq, sizeof(freq), "%s  " LV_SYMBOL_CLOSE, b->use[i].freq);
+                colour = 0x55607A;
+            } else if (alo > lo || ahi < hi) {
+                fmt_khz(freq, sizeof(freq), alo, ahi);
+                colour = 0xFFD24A;
+            }
+        }
+        text(p, &lv_font_montserrat_20, colour, x + 140, y - 3, freq);
     }
 }
 
