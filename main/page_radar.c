@@ -14,12 +14,14 @@
 #define COL_DIM  0x8A96A8
 #define COL_WARN 0xFFD24A
 
-// Area right of the info column that the loop is scaled to fit.
-#define AREA_X 270
-#define AREA_W (DISPLAY_W - AREA_X)
+// The loop gets the whole screen (scaled to fit, never cropped); a translucent bar across the top
+// holds the title, status and view buttons.
+#define AREA_X 0
+#define AREA_W DISPLAY_W
 #define AREA_H DISPLAY_H
+#define BAR_H  52
 
-static lv_obj_t *s_gif, *s_title, *s_dist, *s_updated, *s_status, *s_placeholder, *s_view_btn[RADAR_VIEWS];
+static lv_obj_t *s_gif, *s_title, *s_info, *s_placeholder, *s_view_btn[RADAR_VIEWS];
 static lv_timer_t *s_timer;
 static lv_image_dsc_t s_dsc;
 static uint8_t *s_shown;          // GIF bytes the widget is currently playing
@@ -52,13 +54,7 @@ static void poll(lv_timer_t *t)
 {
     char name[48];
     radar_view_name(radar_view(), name, sizeof(name));
-    lv_label_set_text(s_title, name);
-    double km;
-    if (radar_view() == RADAR_LOCAL && radar_site(&km)) {
-        lv_label_set_text_fmt(s_dist, "%d km from %.4s", (int)(km + 0.5), station_grid());
-    } else {
-        lv_label_set_text(s_dist, "");
-    }
+    lv_label_set_text_fmt(s_title, "Radar   %s", name);
 
     uint8_t *data;
     size_t len;
@@ -70,8 +66,11 @@ static void poll(lv_timer_t *t)
             .data_size = len,
             .data = data,
         };
-        fit(data);
         lv_gif_set_src(s_gif, &s_dsc);   // the widget decodes from these bytes, so keep them
+        // Resize for the new image's shape only after it's loaded: the stretch factor is worked
+        // out from the image's dimensions, so re-apply it too or it keeps the previous view's.
+        fit(data);
+        lv_image_set_inner_align(s_gif, LV_IMAGE_ALIGN_STRETCH);
         if (s_shown) heap_caps_free(s_shown);
         s_shown = data;
         s_shown_at = at;
@@ -80,18 +79,23 @@ static void poll(lv_timer_t *t)
         lv_obj_remove_flag(s_gif, LV_OBJ_FLAG_HIDDEN);
     }
 
+    // One status line: distance (local view), when it was downloaded, and any problem.
+    char info[96] = "";
+    size_t o = 0;
+    double km;
+    if (radar_view() == RADAR_LOCAL && radar_site(&km)) {
+        o += snprintf(info + o, sizeof(info) - o, "%d km from %.4s   ", (int)(km + 0.5), station_grid());
+    }
     if (s_shown && s_shown_view == radar_view()) {
         struct tm l;
         localtime_r(&s_shown_at, &l);
-        lv_label_set_text_fmt(s_updated, "Downloaded %02d:%02d", l.tm_hour, l.tm_min);
-    } else {
-        lv_label_set_text(s_updated, "");
+        o += snprintf(info + o, sizeof(info) - o, "downloaded %02d:%02d   ", l.tm_hour, l.tm_min);
     }
-    switch (radar_state()) {
-    case RADAR_LOADING: lv_label_set_text(s_status, "Downloading..."); break;
-    case RADAR_FAILED: lv_label_set_text(s_status, "Download failed;\nretrying shortly"); break;
-    default: lv_label_set_text(s_status, ""); break;
-    }
+    radar_state_t st = radar_state();
+    if (st == RADAR_LOADING) snprintf(info + o, sizeof(info) - o, "downloading...");
+    else if (st == RADAR_FAILED) snprintf(info + o, sizeof(info) - o, "download failed, retrying");
+    lv_label_set_text(s_info, info);
+    lv_obj_set_style_text_color(s_info, lv_color_hex(st == RADAR_FAILED ? COL_WARN : COL_DIM), 0);
 }
 
 static void on_view(lv_event_t *e)
@@ -136,7 +140,6 @@ static lv_obj_t *label(lv_obj_t *p, const lv_font_t *f, uint32_t c, int x, int y
     lv_obj_set_style_text_font(l, f, 0);
     lv_obj_set_style_text_color(l, lv_color_hex(c), 0);
     lv_obj_set_pos(l, x, y);
-    lv_obj_set_width(l, AREA_X - 24);
     lv_label_set_text(l, text);
     return l;
 }
@@ -160,23 +163,30 @@ void page_radar_build(void)
 {
     lv_obj_t *scr = pages_add(on_show, on_hide);
 
-    label(scr, &lv_font_montserrat_20, COL_TEXT, 16, 12, "Weather radar");
-    static const char *names[RADAR_VIEWS] = {"Local", "Region", "US"};
-    for (int i = 0; i < RADAR_VIEWS; i++) {
-        s_view_btn[i] = button(scr, names[i], 16 + i * 80, 48, 74, on_view, (void *)(intptr_t)i);
-    }
-    s_title = label(scr, &lv_font_montserrat_20, COL_TEXT, 16, 104, "");
-    s_dist = label(scr, &lv_font_montserrat_14, COL_DIM, 16, 132, "");
-    s_updated = label(scr, &lv_font_montserrat_14, COL_DIM, 16, 154, "");
-    s_status = label(scr, &lv_font_montserrat_14, COL_WARN, 16, 176, "");
-    button(scr, LV_SYMBOL_REFRESH " Refresh", 16, 220, 130, on_refresh, NULL);
-    label(scr, &lv_font_montserrat_14, COL_DIM, 16, 300,
-          "NWS radar loop, about the last hour. Refreshes every 5 minutes while this page is open.");
-
-    s_placeholder = label(scr, &lv_font_montserrat_20, COL_DIM, AREA_X + 160, AREA_H / 2 - 10, "Loading radar...");
+    // The loop first, so the bar draws over it.
+    s_placeholder = label(scr, &lv_font_montserrat_20, COL_DIM, DISPLAY_W / 2 - 70, DISPLAY_H / 2 - 10, "Loading radar...");
     s_gif = lv_gif_create(scr);
     lv_obj_set_pos(s_gif, AREA_X, 0);
     lv_obj_set_size(s_gif, AREA_W, AREA_H);
     lv_image_set_inner_align(s_gif, LV_IMAGE_ALIGN_STRETCH);
     lv_obj_add_flag(s_gif, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *bar = lv_obj_create(scr);
+    lv_obj_remove_style_all(bar);
+    lv_obj_set_size(bar, DISPLAY_W, BAR_H);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(0x0B1220), 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_80, 0);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+
+    s_title = label(bar, &lv_font_montserrat_20, COL_TEXT, 14, 5, "Radar");
+    s_info = label(bar, &lv_font_montserrat_14, COL_DIM, 14, 31, "");
+    static const char *names[RADAR_VIEWS] = {"Local", "Region", "US"};
+    static const int widths[RADAR_VIEWS] = {72, 82, 56};
+    int x = DISPLAY_W - 8 - 48 - 8;
+    for (int i = RADAR_VIEWS - 1; i >= 0; i--) x -= widths[i] + 6;
+    for (int i = 0; i < RADAR_VIEWS; i++) {
+        s_view_btn[i] = button(bar, names[i], x, 6, widths[i], on_view, (void *)(intptr_t)i);
+        x += widths[i] + 6;
+    }
+    button(bar, LV_SYMBOL_REFRESH, DISPLAY_W - 8 - 48, 6, 48, on_refresh, NULL);
 }

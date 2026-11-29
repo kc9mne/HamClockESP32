@@ -129,7 +129,7 @@ static bool scan_rtsw(const char *path, const char *key, float *out, int n)
     while (sum && cnt && (p = strstr(p, "{\"time_tag\"")) != NULL) {
         // ~4000 records in PSRAM take a few seconds to scan; let the idle task (and the
         // watchdog) run now and then.
-        if (++objs % 200 == 0) vTaskDelay(1);
+        if (++objs % 50 == 0) vTaskDelay(2);
         const char *obj_end = strchr(p, '}');
         if (!obj_end) break;
         const char *t = field(p, obj_end, "time_tag"), *a = field(p, obj_end, "active"), *v = field(p, obj_end, key);
@@ -195,7 +195,7 @@ void swx_start(void)
     fill_nan(s_data.xray_log, SWX_XRAY_N);
     fill_nan(s_data.wind, SWX_WIND_N);
     fill_nan(s_data.bz, SWX_WIND_N);
-    xTaskCreate(swx_task, "swx", 6144, NULL, 3, NULL);
+    xTaskCreate(swx_task, "swx", 6144, NULL, 1, NULL);   // background work: lowest priority
 }
 
 void swx_get(swx_t *out)

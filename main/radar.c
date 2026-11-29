@@ -149,16 +149,19 @@ static void fetch(radar_view_t v)
     ESP_LOGI(TAG, "%s loop: %u KB", key, (unsigned)(len / 1024));
 }
 
-// True if the cached loop for v is missing, stale, or for a different site/region.
-static bool needs_fetch(radar_view_t v)
+// Why the cached loop for v needs replacing: NULL if it's still good.
+static const char *fetch_reason(radar_view_t v)
 {
     char key[16];
     view_key(v, key, sizeof(key));
     xSemaphoreTake(s_lock, portMAX_DELAY);
     const cache_t *c = &s_cache[v];
-    bool stale = !c->data || time(NULL) - c->at >= REFRESH_S || strcmp(c->key, key) != 0;
+    const char *why = !c->data ? "none cached"
+                      : strcmp(c->key, key) != 0 ? "different site"
+                      : time(NULL) - c->at >= REFRESH_S ? "over 5 min old"
+                      : NULL;
     xSemaphoreGive(s_lock);
-    return stale;
+    return why;
 }
 
 static void radar_task(void *arg)
@@ -169,8 +172,10 @@ static void radar_task(void *arg)
         xSemaphoreTake(s_wake, s_active ? pdMS_TO_TICKS(30 * 1000) : portMAX_DELAY);
         if (!s_active || net_state() != NET_CONNECTED || !timesrc_clock_ok()) continue;
         radar_view_t v = s_view;
-        if (s_force || needs_fetch(v)) {
+        const char *why = s_force ? "refresh tapped" : fetch_reason(v);
+        if (why) {
             s_force = false;
+            ESP_LOGI(TAG, "fetching view %d: %s", (int)v, why);
             fetch(v);
         }
     }
