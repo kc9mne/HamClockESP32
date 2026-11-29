@@ -1,0 +1,5 @@
+idf_component_register(
+    SRCS "main.c" "board.c" "contests.c" "cty.c" "cty_data.c" "display.c" "dx.c" "gps.c" "greyline.c" "http.c" "icons.c" "iss.c" "map_data.c" "net.c" "nexrad_data.c" "page_bandplan.c" "page_beacons.c" "page_contests.c" "page_dxlist.c" "page_radar.c" "page_spacewx.c" "pages.c" "pota.c" "psk.c" "radar.c" "sgp4.c" "solar.c" "station.c" "sun.c" "swx.c" "timesrc.c" "ui.c"
+    INCLUDE_DIRS "."
+    REQUIRES esp_driver_gpio esp_driver_i2c esp_driver_uart esp_event esp_http_client json mqtt mbedtls esp_lcd esp_netif esp_timer esp_wifi nvs_flash
+             lvgl esp_lvgl_port espressif__esp_lcd_touch_gt911)

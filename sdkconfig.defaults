@@ -1,0 +1,23 @@
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_30=y
+CONFIG_LV_FONT_MONTSERRAT_40=y
+CONFIG_LV_FONT_MONTSERRAT_48=y
+
+# HTTP requests and JSON parsing require a larger main task stack.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# The ESP32-C6 coprocessor on the course board is connected over SDIO.
+CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
+
+# Board flash is a GigaDevice part
+CONFIG_SPI_FLASH_SUPPORT_GD_CHIP=y
+
+# LVGL allocates from the system heap (PSRAM for large blocks) rather than a fixed 64 KB pool,
+# which dialogs with keyboards and lists outgrew.
+CONFIG_LV_USE_CLIB_MALLOC=y
+# Replaces LVGL's freeze-forever assert handler with abort(); see tools/lvgl_include.
+CONFIG_LV_ASSERT_HANDLER_INCLUDE="shackclock_lv_assert.h"
+
+# Animated GIF decoding for the NWS radar loop.
+CONFIG_LV_USE_GIF=y
