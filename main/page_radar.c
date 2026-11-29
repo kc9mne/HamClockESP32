@@ -1,4 +1,5 @@
-// Page: NWS NEXRAD radar loop from the site nearest the station grid.
+// Page: NWS radar loop at three zoom levels: nearest NEXRAD site, its regional mosaic, or the
+// continental US.
 
 #include <stdio.h>
 #include <time.h>
@@ -13,47 +14,78 @@
 #define COL_DIM  0x8A96A8
 #define COL_WARN 0xFFD24A
 
-// The 600x550 loop scaled to the full screen height.
-#define IMG_H DISPLAY_H
-#define IMG_W (600 * DISPLAY_H / 550)
-#define IMG_X (DISPLAY_W - IMG_W)
+// Area right of the info column that the loop is scaled to fit.
+#define AREA_X 270
+#define AREA_W (DISPLAY_W - AREA_X)
+#define AREA_H DISPLAY_H
 
-static lv_obj_t *s_gif, *s_site, *s_dist, *s_updated, *s_status, *s_placeholder;
+static lv_obj_t *s_gif, *s_title, *s_dist, *s_updated, *s_status, *s_placeholder, *s_view_btn[RADAR_VIEWS];
 static lv_timer_t *s_timer;
 static lv_image_dsc_t s_dsc;
 static uint8_t *s_shown;          // GIF bytes the widget is currently playing
 static time_t s_shown_at;
+static radar_view_t s_shown_view = RADAR_VIEWS;
+
+// Sizes the widget to the GIF's own aspect ratio (regional/local ~600x560, national 600x392).
+static void fit(const uint8_t *gif)
+{
+    int w = gif[6] | gif[7] << 8, h = gif[8] | gif[9] << 8;
+    if (w <= 0 || h <= 0) return;
+    int dw = AREA_W, dh = AREA_W * h / w;
+    if (dh > AREA_H) {
+        dh = AREA_H;
+        dw = AREA_H * w / h;
+    }
+    lv_obj_set_size(s_gif, dw, dh);
+    lv_obj_set_pos(s_gif, AREA_X + (AREA_W - dw) / 2, (AREA_H - dh) / 2);
+}
+
+static void show_view_buttons(void)
+{
+    for (int i = 0; i < RADAR_VIEWS; i++) {
+        if (i == (int)radar_view()) lv_obj_add_state(s_view_btn[i], LV_STATE_CHECKED);
+        else lv_obj_remove_state(s_view_btn[i], LV_STATE_CHECKED);
+    }
+}
 
 static void poll(lv_timer_t *t)
 {
+    char name[48];
+    radar_view_name(radar_view(), name, sizeof(name));
+    lv_label_set_text(s_title, name);
     double km;
-    const nexrad_site_t *site = radar_site(&km);
-    if (site) {
-        lv_label_set_text_fmt(s_site, "%s  %s", site->id, site->name);
+    if (radar_view() == RADAR_LOCAL && radar_site(&km)) {
         lv_label_set_text_fmt(s_dist, "%d km from %.4s", (int)(km + 0.5), station_grid());
+    } else {
+        lv_label_set_text(s_dist, "");
     }
 
     uint8_t *data;
     size_t len;
     time_t at;
-    const char *id;
-    if (radar_take(&data, &len, &at, &id)) {
+    radar_view_t view;
+    if (radar_take(&data, &len, &at, &view)) {
         s_dsc = (lv_image_dsc_t){
             .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RAW},
             .data_size = len,
             .data = data,
         };
+        fit(data);
         lv_gif_set_src(s_gif, &s_dsc);   // the widget decodes from these bytes, so keep them
         if (s_shown) heap_caps_free(s_shown);
         s_shown = data;
         s_shown_at = at;
+        s_shown_view = view;
         lv_obj_add_flag(s_placeholder, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(s_gif, LV_OBJ_FLAG_HIDDEN);
     }
 
-    if (s_shown_at) {
+    if (s_shown && s_shown_view == radar_view()) {
         struct tm l;
         localtime_r(&s_shown_at, &l);
         lv_label_set_text_fmt(s_updated, "Downloaded %02d:%02d", l.tm_hour, l.tm_min);
+    } else {
+        lv_label_set_text(s_updated, "");
     }
     switch (radar_state()) {
     case RADAR_LOADING: lv_label_set_text(s_status, "Downloading..."); break;
@@ -62,10 +94,23 @@ static void poll(lv_timer_t *t)
     }
 }
 
+static void on_view(lv_event_t *e)
+{
+    radar_view_t v = (radar_view_t)(intptr_t)lv_event_get_user_data(e);
+    if (v == radar_view()) return;
+    radar_set_view(v);
+    show_view_buttons();
+    // Hide the old loop until the new view's arrives, so the title never mislabels it.
+    lv_obj_add_flag(s_gif, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(s_placeholder, LV_OBJ_FLAG_HIDDEN);
+    poll(NULL);
+}
+
 static void on_show(void)
 {
     radar_set_active(true);
     if (s_shown) lv_gif_resume(s_gif);
+    show_view_buttons();
     poll(NULL);
     s_timer = lv_timer_create(poll, 500, NULL);
 }
@@ -91,9 +136,24 @@ static lv_obj_t *label(lv_obj_t *p, const lv_font_t *f, uint32_t c, int x, int y
     lv_obj_set_style_text_font(l, f, 0);
     lv_obj_set_style_text_color(l, lv_color_hex(c), 0);
     lv_obj_set_pos(l, x, y);
-    lv_obj_set_width(l, IMG_X - 28);
+    lv_obj_set_width(l, AREA_X - 24);
     lv_label_set_text(l, text);
     return l;
+}
+
+static lv_obj_t *button(lv_obj_t *p, const char *text, int x, int y, int w, lv_event_cb_t cb, void *user)
+{
+    lv_obj_t *b = lv_button_create(p);
+    lv_obj_set_size(b, w, 40);
+    lv_obj_set_pos(b, x, y);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x223047), 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(0x2E7DBA), LV_STATE_CHECKED);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_t *t = lv_label_create(b);
+    lv_label_set_text(t, text);
+    lv_obj_center(t);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
+    return b;
 }
 
 void page_radar_build(void)
@@ -101,24 +161,22 @@ void page_radar_build(void)
     lv_obj_t *scr = pages_add(on_show, on_hide);
 
     label(scr, &lv_font_montserrat_20, COL_TEXT, 16, 12, "Weather radar");
-    s_site = label(scr, &lv_font_montserrat_20, COL_TEXT, 16, 52, "");
-    s_dist = label(scr, &lv_font_montserrat_14, COL_DIM, 16, 80, "");
-    s_updated = label(scr, &lv_font_montserrat_14, COL_DIM, 16, 112, "");
-    s_status = label(scr, &lv_font_montserrat_14, COL_WARN, 16, 136, "");
+    static const char *names[RADAR_VIEWS] = {"Local", "Region", "US"};
+    for (int i = 0; i < RADAR_VIEWS; i++) {
+        s_view_btn[i] = button(scr, names[i], 16 + i * 80, 48, 74, on_view, (void *)(intptr_t)i);
+    }
+    s_title = label(scr, &lv_font_montserrat_20, COL_TEXT, 16, 104, "");
+    s_dist = label(scr, &lv_font_montserrat_14, COL_DIM, 16, 132, "");
+    s_updated = label(scr, &lv_font_montserrat_14, COL_DIM, 16, 154, "");
+    s_status = label(scr, &lv_font_montserrat_14, COL_WARN, 16, 176, "");
+    button(scr, LV_SYMBOL_REFRESH " Refresh", 16, 220, 130, on_refresh, NULL);
     label(scr, &lv_font_montserrat_14, COL_DIM, 16, 300,
-          "NWS NEXRAD loop, about the last hour. Refreshes every 5 minutes while this page is open.");
+          "NWS radar loop, about the last hour. Refreshes every 5 minutes while this page is open.");
 
-    lv_obj_t *b = lv_button_create(scr);
-    lv_obj_set_size(b, 120, 40);
-    lv_obj_set_pos(b, 16, 190);
-    lv_obj_t *t = lv_label_create(b);
-    lv_label_set_text(t, LV_SYMBOL_REFRESH " Refresh");
-    lv_obj_center(t);
-    lv_obj_add_event_cb(b, on_refresh, LV_EVENT_CLICKED, NULL);
-
-    s_placeholder = label(scr, &lv_font_montserrat_20, COL_DIM, IMG_X + 150, IMG_H / 2 - 10, "Loading radar...");
+    s_placeholder = label(scr, &lv_font_montserrat_20, COL_DIM, AREA_X + 160, AREA_H / 2 - 10, "Loading radar...");
     s_gif = lv_gif_create(scr);
-    lv_obj_set_pos(s_gif, IMG_X, 0);
-    lv_obj_set_size(s_gif, IMG_W, IMG_H);
+    lv_obj_set_pos(s_gif, AREA_X, 0);
+    lv_obj_set_size(s_gif, AREA_W, AREA_H);
     lv_image_set_inner_align(s_gif, LV_IMAGE_ALIGN_STRETCH);
+    lv_obj_add_flag(s_gif, LV_OBJ_FLAG_HIDDEN);
 }

@@ -15,7 +15,7 @@ Swipe left and right between pages:
 | **Band plan** | US band plan by mode, licence-class shading, tap a band for common frequencies by mode (checked against the selected class). |
 | **Beacons** | Which NCDXF/IARU beacon is transmitting on each band right now. |
 | **Contests** | Running and upcoming contests from the WA7BNM contest calendar. |
-| **Radar** | NWS NEXRAD loop from the radar site nearest your grid. |
+| **Radar** | NWS radar loop: nearest NEXRAD site, its regional mosaic, or the whole continental US. |
 
 Touch controls: tap the callsign to change call/grid, the Wi-Fi icon to pick a network, the
 cloud/satellite icon to switch time source (NTP or GPS), and the PSK panel for its settings.
