@@ -4,6 +4,8 @@ A greyline world clock and ham-radio dashboard for the **Elecrow CrowPanel Advan
 (800x480 touch display), written with ESP-IDF and LVGL. It's an independent project inspired by
 the idea of a shack clock; it isn't affiliated with, or derived from, any other clock software.
 
+![The clock page: UTC and local time, greyline map with PSK, DX, POTA and ISS layers, band conditions, PSKReporter summary and space weather](docs/images/clock.jpg)
+
 Swipe left and right between pages:
 
 | Page | What it shows |
@@ -16,6 +18,17 @@ Swipe left and right between pages:
 | **Beacons** | Which NCDXF/IARU beacon is transmitting on each band right now. |
 | **Contests** | Running and upcoming contests from the WA7BNM contest calendar. |
 | **Radar** | NWS radar loop: nearest NEXRAD site, its regional mosaic, or the whole continental US. |
+
+### More pages
+
+| | |
+|---|---|
+| ![DX cluster spots page](docs/images/dx-spots.jpg) | ![NCDXF/IARU beacons page](docs/images/beacons.jpg) |
+| **DX spots**: country, distance, spotter, comment | **Beacons**: who's on each beacon frequency right now |
+| ![US band plan with Tech privileges selected](docs/images/bandplan.jpg) | ![Band popup checked against Tech privileges](docs/images/bandplan-popup.jpg) |
+| **Band plan**: licence-class shading (Tech shown) | **Tap a band**: frequencies by mode, checked against your class |
+| ![Contest calendar page](docs/images/contests.jpg) | |
+| **Contests**: running now in green, then upcoming | |
 
 Touch controls: tap the callsign to change call/grid, the Wi-Fi icon to pick a network, the
 cloud/satellite icon to switch time source (NTP or GPS), and the PSK panel for its settings.
