@@ -13,6 +13,7 @@
 #include "sat.h"
 #include "nvs_flash.h"
 #include "net.h"
+#include "ota.h"
 #include "pota.h"
 #include "psk.h"
 #include "contests.h"
@@ -53,6 +54,7 @@ void app_main(void)
     sat_start();
     dx_start();
     pota_start();
+    ota_start();
     radar_start();
     swx_start();
     contests_start();

@@ -9,6 +9,7 @@
 
 #include "config.h"
 #include "display.h"
+#include "cty.h"
 #include "dx.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -304,6 +305,220 @@ static void place_dx_labels(int n)
     }
 }
 
+// ---------------- DX point ----------------
+// Tap the map to set a far-end point (a DX or POTA spot under the finger snaps to that station).
+// The map shows the great-circle paths to it and a panel gives bearings, distances and its
+// sunrise/sunset. Kept across restarts.
+
+#define DXP_W      150
+#define DXP_ROWS   5
+#define DXP_H      (8 + DXP_ROWS * 20)
+#define DXP_SNAP_PX 14
+#define COL_DXP    0xFF6EC7
+
+typedef struct {
+    float lat, lon;
+    char call[14];   // the spot it snapped to, or "" for a plain map point
+} dxp_saved_t;
+
+static bool s_dxp_on;
+static dxp_saved_t s_dxp;
+static lv_obj_t *s_dxp_dot, *s_dxp_tag, *s_dxp_panel, *s_dxp_line[DXP_ROWS];
+static int s_ndx_shown, s_npota_shown;   // how many spots the current map shows (for snapping)
+
+// Initial bearing (degrees from north) and angular distance (radians) from DE to the DX point.
+static void dxp_geometry(double *brg_deg, double *dist_rad)
+{
+    const double r = M_PI / 180.0;
+    double p1 = s_de_lat * r, p2 = s_dxp.lat * r, dl = (s_dxp.lon - s_de_lon) * r;
+    double c = sin(p1) * sin(p2) + cos(p1) * cos(p2) * cos(dl);
+    *dist_rad = acos(c > 1 ? 1 : c < -1 ? -1 : c);
+    double b = atan2(sin(dl) * cos(p2), cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)) / r;
+    *brg_deg = fmod(b + 360.0, 360.0);
+}
+
+// Paints the great circle leaving DE on a bearing, for an angular distance.
+static void paint_gc(double brg_deg, double dist_rad, uint16_t c, bool dashed)
+{
+    const double r = M_PI / 180.0, step = 0.5 * r;
+    double p1 = s_de_lat * r, l1 = s_de_lon * r, th = brg_deg * r;
+    int px = 0, py = 0, i = 0;
+    bool have = false;
+    for (double s = 0;; s += step, i++) {
+        if (s > dist_rad) s = dist_rad;
+        double p2 = asin(sin(p1) * cos(s) + cos(p1) * sin(s) * cos(th));
+        double l2 = l1 + atan2(sin(th) * sin(s) * cos(p1), cos(s) - sin(p1) * sin(p2));
+        int x, y;
+        greyline_project(p2 / r, fmod(l2 / r + 540.0, 360.0) - 180.0, &x, &y);
+        // Skip the hop across the map's edge; dashes are 3 steps on, 3 off.
+        if (have && abs(x - px) < MAP_W / 2 && (!dashed || (i / 3) % 2 == 0)) paint_line(px, py, x, y, c);
+        px = x; py = y; have = true;
+        if (s >= dist_rad) break;
+    }
+}
+
+static void paint_dx_point(void)
+{
+    if (!s_dxp_on || !s_de_valid) return;
+    double brg, d;
+    dxp_geometry(&brg, &d);
+    paint_gc(fmod(brg + 180.0, 360.0), 2 * M_PI - d, to565(0xB0A0B8), true);   // long path
+    paint_gc(brg, d, to565(COL_DXP), false);                                    // short path
+}
+
+static void dxp_save(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("ui", NVS_READWRITE, &h) != ESP_OK) return;
+    if (s_dxp_on) nvs_set_blob(h, "dxp", &s_dxp, sizeof(s_dxp));
+    else nvs_erase_key(h, "dxp");
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void dxp_update(time_t now)
+{
+    if (!s_dxp_on || !s_de_valid) {
+        lv_obj_add_flag(s_dxp_panel, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_dxp_dot, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_dxp_tag, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    char grid[7];
+    latlon_to_maidenhead(s_dxp.lat, s_dxp.lon, grid);
+    const char *name = s_dxp.call[0] ? s_dxp.call : grid;
+
+    place_on_map(s_dxp_dot, s_dxp.lat, s_dxp.lon);
+    int x, y;
+    greyline_project(s_dxp.lat, s_dxp.lon, &x, &y);
+    lv_label_set_text(s_dxp_tag, name);
+    lv_obj_set_pos(s_dxp_tag, x > MAP_W - 90 ? x - 80 : x + 9, MAP_Y + y - 8);
+
+    lv_label_set_text_fmt(s_dxp_line[0], "DX  %s", name);
+    cty_result_t loc;
+    if (s_dxp.call[0] && cty_lookup(s_dxp.call, &loc)) {
+        lv_label_set_text_fmt(s_dxp_line[1], "%s  %s", grid, loc.entity->name);
+    } else {
+        lv_label_set_text_fmt(s_dxp_line[1], "%.1f%c %.1f%c", fabs(s_dxp.lat), s_dxp.lat >= 0 ? 'N' : 'S',
+                              fabs(s_dxp.lon), s_dxp.lon >= 0 ? 'E' : 'W');
+    }
+    double brg, d;
+    dxp_geometry(&brg, &d);
+    int km = (int)(d * 6371.0 + 0.5), lp_km = (int)((2 * M_PI - d) * 6371.0 + 0.5);
+    lv_label_set_text_fmt(s_dxp_line[2], "SP  %3d\xC2\xB0  %d km", (int)(brg + 0.5) % 360, km);
+    lv_label_set_text_fmt(s_dxp_line[3], "LP  %3d\xC2\xB0  %d km", (int)(brg + 180.5) % 360, lp_km);
+    time_t rise, set;
+    if (now > CLOCK_VALID_AFTER && sun_rise_set(now, s_dxp.lat, s_dxp.lon, &rise, &set)) {
+        struct tm a, b;
+        gmtime_r(&rise, &a);
+        gmtime_r(&set, &b);
+        lv_label_set_text_fmt(s_dxp_line[4], LV_SYMBOL_UP " %02d%02dZ   " LV_SYMBOL_DOWN " %02d%02dZ", a.tm_hour,
+                              a.tm_min, b.tm_hour, b.tm_min);
+    } else {
+        lv_label_set_text(s_dxp_line[4], now > CLOCK_VALID_AFTER ? "no sunrise/set today" : "");
+    }
+    lv_obj_remove_flag(s_dxp_panel, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(s_dxp_dot, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(s_dxp_tag, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void on_map_tap(lv_event_t *e)
+{
+    lv_point_t p;
+    lv_indev_get_point(lv_indev_active(), &p);
+    int mx = p.x, my = p.y - MAP_Y;
+    if (my < 0 || my >= MAP_H) return;
+
+    // Nearest DX or POTA spot on the map, if one is close enough to be what was meant.
+    int best = DXP_SNAP_PX * DXP_SNAP_PX + 1;
+    s_dxp.call[0] = 0;
+    s_dxp.lat = 90.0 - (my + 0.5) * 180.0 / MAP_H;
+    s_dxp.lon = (mx + 0.5) * 360.0 / MAP_W - 180.0;
+    for (int i = 0; s_dx_on && i < s_ndx_shown; i++) {
+        int x, y;
+        greyline_project(s_dx_spots[i].lat, s_dx_spots[i].lon, &x, &y);
+        int d2 = (x - mx) * (x - mx) + (y - my) * (y - my);
+        if (d2 < best) {
+            best = d2;
+            s_dxp.lat = s_dx_spots[i].lat;
+            s_dxp.lon = s_dx_spots[i].lon;
+            strlcpy(s_dxp.call, s_dx_spots[i].call, sizeof(s_dxp.call));
+        }
+    }
+    for (int i = 0; s_pota_on && i < s_npota_shown; i++) {
+        int x, y;
+        greyline_project(s_pota_spots[i].lat, s_pota_spots[i].lon, &x, &y);
+        int d2 = (x - mx) * (x - mx) + (y - my) * (y - my);
+        if (d2 < best) {
+            best = d2;
+            s_dxp.lat = s_pota_spots[i].lat;
+            s_dxp.lon = s_pota_spots[i].lon;
+            strlcpy(s_dxp.call, s_pota_spots[i].call, sizeof(s_dxp.call));
+        }
+    }
+    s_dxp_on = true;
+    dxp_save();
+    dxp_update(time(NULL));
+    s_last_map = 0;   // repaint with the paths on the next tick
+}
+
+static void on_dxp_clear(lv_event_t *e)
+{
+    s_dxp_on = false;
+    dxp_save();
+    dxp_update(time(NULL));
+    s_last_map = 0;
+}
+
+static void build_dxp(lv_obj_t *scr)
+{
+    nvs_handle_t h;
+    size_t len = sizeof(s_dxp);
+    if (nvs_open("ui", NVS_READONLY, &h) == ESP_OK) {
+        s_dxp_on = nvs_get_blob(h, "dxp", &s_dxp, &len) == ESP_OK && len == sizeof(s_dxp);
+        nvs_close(h);
+    }
+    s_dxp.call[sizeof(s_dxp.call) - 1] = 0;
+
+    lv_obj_add_flag(s_map_img, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_map_img, on_map_tap, LV_EVENT_CLICKED, NULL);
+
+    s_dxp_dot = make_dot(scr, 10, COL_DXP, 0xFFFFFF);
+    s_dxp_tag = make_label(scr, &lv_font_montserrat_14, COL_TEXT, 0, 0);
+    lv_obj_set_style_bg_color(s_dxp_tag, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(s_dxp_tag, LV_OPA_50, 0);
+    lv_obj_set_style_pad_hor(s_dxp_tag, 3, 0);
+
+    // Bottom right, over the Indian Ocean, level with the other panels.
+    lv_obj_t *p = s_dxp_panel = lv_obj_create(scr);
+    lv_obj_remove_style_all(p);
+    lv_obj_set_size(p, DXP_W, DXP_H);
+    lv_obj_set_pos(p, DISPLAY_W - DXP_W - 6, DISPLAY_H - STRIP_H - DXP_H - 6);
+    lv_obj_set_style_bg_color(p, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(p, LV_OPA_60, 0);
+    lv_obj_set_style_radius(p, 6, 0);
+    lv_obj_remove_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);   // so taps on it don't move the point
+    for (int i = 0; i < DXP_ROWS; i++) {
+        s_dxp_line[i] = make_label(p, &lv_font_montserrat_14, i == 0 ? COL_DXP : i == 1 ? COL_DIM : COL_TEXT, 8, 5 + i * 20);
+        lv_obj_set_width(s_dxp_line[i], i == 0 ? DXP_W - 40 : DXP_W - 12);
+        lv_label_set_long_mode(s_dxp_line[i], LV_LABEL_LONG_CLIP);
+    }
+    // Close: a generous tap area in the top-right corner.
+    lv_obj_t *x = lv_obj_create(p);
+    lv_obj_remove_style_all(x);
+    lv_obj_set_size(x, 40, 30);
+    lv_obj_set_pos(x, DXP_W - 40, 0);
+    lv_obj_add_flag(x, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(x, lv_color_hex(0x203048), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(x, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_set_style_radius(x, 6, 0);
+    lv_obj_add_event_cb(x, on_dxp_clear, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *xl = make_label(x, &lv_font_montserrat_14, COL_DIM, 0, 0);
+    lv_label_set_text(xl, LV_SYMBOL_CLOSE);
+    lv_obj_center(xl);
+}
+
 static void update_map(time_t now, bool valid)
 {
     sun_pos_t sp = {0};
@@ -340,6 +555,9 @@ static void update_map(time_t now, bool valid)
     }
     s_pota_drawn_gen = pota_generation();
     place_pota_labels(npota);
+    s_ndx_shown = ndx;
+    s_npota_shown = npota;
+    paint_dx_point();
     int feat = sat_featured();
     if (s_iss_on && valid && feat >= 0) {
         paint_sat_track(feat, now);
@@ -875,6 +1093,10 @@ static void apply_station(void)
         lv_obj_add_flag(s_de_label, LV_OBJ_FLAG_HIDDEN);
     }
     s_band_daytime = -1;   // re-evaluate day/night at the new location
+    if (s_dxp_panel) {
+        dxp_update(time(NULL));   // bearings are from the new location
+        s_last_map = 0;
+    }
     sat_recompute();       // passes depend on where we are
 }
 
@@ -1414,6 +1636,7 @@ static void tick_cb(lv_timer_t *t)
     if (now % 2 == 0) {
         update_iss_marker(now);
     }
+    if (now % 60 == 0) dxp_update(now);   // its sunrise/sunset roll over each day
 }
 
 __attribute__((unused)) static void end_colour_test(lv_timer_t *t)
@@ -1551,11 +1774,13 @@ esp_err_t ui_start(void)
     build_bands(scr);
     build_psk(scr);
     build_layers(scr);
+    build_dxp(scr);
     apply_station();
 
     // Swipe left/right between the clock and the other pages.
     pages_init(scr);
     page_dxlist_build();
+    page_ota_build();
     page_sats_build();
     page_spacewx_build();
     page_bandplan_build();

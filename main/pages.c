@@ -2,7 +2,7 @@
 
 #include "display.h"
 
-#define MAX_PAGES 8
+#define MAX_PAGES 9
 
 typedef struct {
     lv_obj_t *scr;
