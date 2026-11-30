@@ -1,5 +1,6 @@
 # Builds the firmware when a version tag (v1.2.3) is pushed and publishes it as a GitHub release.
-# Clocks find the newest release on Settings > Firmware and install shackclock.bin from it.
+# Clocks find the newest release on Settings > Firmware and install shackclock.bin from it;
+# pages.yml then puts the browser installer for that release on GitHub Pages.
 name: Release
 
 on:
@@ -32,34 +33,12 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
+          # shackclock.bin is what clocks download; the bootloader, partition table and OTA data are
+          # for the browser installer (pages.yml), and shackclock-full.bin is all of them in one.
           files: |
             build/shackclock.bin
             build/shackclock-full.bin
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/ota_data_initial.bin
           generate_release_notes: true
-
-      # The browser installer (web/) on GitHub Pages, with this release's images. It writes them
-      # separately, like idf.py flash, so reinstalling without erasing keeps saved settings. Pages serves
-      # it with the CORS headers the installer needs, which release downloads don't have.
-      - name: Assemble installer site
-        run: |
-          mkdir site
-          cp web/index.html web/manifest.json build/shackclock.bin build/bootloader/bootloader.bin \
-             build/partition_table/partition-table.bin build/ota_data_initial.bin site/
-          sed -i "s/VERSION/${GITHUB_REF_NAME}/g" site/index.html site/manifest.json
-
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: site
-
-  pages:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - id: deploy
-        uses: actions/deploy-pages@v4

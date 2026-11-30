@@ -1,0 +1,49 @@
+# Publishes the browser installer (web/) to GitHub Pages with the latest release's images, after
+# each successful release build (or by hand from the Actions tab). It runs on the main branch,
+# which the github-pages environment allows to deploy; the tag-triggered release run isn't.
+name: Installer page
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Assemble site from the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir site
+          cp web/index.html web/manifest.json site/
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir site \
+            --pattern shackclock.bin --pattern bootloader.bin \
+            --pattern partition-table.bin --pattern ota_data_initial.bin
+          sed -i "s/VERSION/${tag}/g" site/index.html site/manifest.json
+          ls -l site
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
