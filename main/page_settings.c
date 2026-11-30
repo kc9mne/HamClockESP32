@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "display.h"
+#include "fwupdate.h"
 #include "net.h"
 #include "pages.h"
 #include "settings.h"
@@ -18,7 +19,8 @@
 #define ROW(i) (50 + (i) * 56)
 
 static lv_obj_t *s_roller, *s_h24, *s_h12, *s_km, *s_mi, *s_bri, *s_bri_val, *s_dim, *s_dimb, *s_dimb_val, *s_info;
-static lv_timer_t *s_timer;
+static lv_obj_t *s_fw_status, *s_fw_btn, *s_fw_btn_lbl, *s_overlay, *s_overlay_lbl, *s_overlay_bar;
+static lv_timer_t *s_timer, *s_overlay_timer;
 
 static lv_obj_t *label(lv_obj_t *p, const lv_font_t *f, uint32_t c, int x, int y, const char *text)
 {
@@ -52,11 +54,96 @@ static void show(void)
     else lv_obj_add_state(s_dimb, LV_STATE_DISABLED);
 }
 
+// Firmware: what's running, what's on GitHub, and one button that checks or installs.
+static bool s_fw_need_wifi;   // "Check for update" was tapped without a network
+
+static void fw_show(void)
+{
+    fw_state_t st = fwupdate_state();
+    bool online = net_state() == NET_CONNECTED;
+    if (online) s_fw_need_wifi = false;
+    const char *run = fwupdate_running(), *latest = fwupdate_latest();
+    uint32_t colour = COL_DIM;
+    if (s_fw_need_wifi) {
+        lv_label_set_text_fmt(s_fw_status, "Running %s\nWi-Fi is required", run);
+        colour = 0xFFD24A;
+    } else {
+        switch (st) {
+        case FW_IDLE: lv_label_set_text_fmt(s_fw_status, "Running %s", run); break;
+        case FW_CHECKING: lv_label_set_text_fmt(s_fw_status, "Running %s\nchecking GitHub...", run); break;
+        case FW_UP_TO_DATE: lv_label_set_text_fmt(s_fw_status, "Running %s\nup to date (latest %s)", run, latest); break;
+        case FW_AVAILABLE:
+            lv_label_set_text_fmt(s_fw_status, "Running %s\n%s is available", run, latest);
+            colour = 0x5CE06A;
+            break;
+        case FW_FAILED:
+            lv_label_set_text_fmt(s_fw_status, "Running %s\n%s", run, fwupdate_error());
+            colour = 0xFFD24A;
+            break;
+        default: lv_label_set_text_fmt(s_fw_status, "Running %s\ninstalling %s...", run, latest); break;
+        }
+    }
+    lv_obj_set_style_text_color(s_fw_status, lv_color_hex(colour), 0);
+    if (st == FW_AVAILABLE) lv_label_set_text_fmt(s_fw_btn_lbl, "Install %s", latest);
+    else lv_label_set_text(s_fw_btn_lbl, "Check for update");
+    if (st == FW_CHECKING || st == FW_INSTALLING || st == FW_REBOOTING) lv_obj_add_state(s_fw_btn, LV_STATE_DISABLED);
+    else lv_obj_remove_state(s_fw_btn, LV_STATE_DISABLED);
+}
+
 static void info(lv_timer_t *t)
 {
     const char *ip = net_ip();
-    lv_label_set_text_fmt(s_info, "Callsign and grid: tap them on the clock page.      %s%s      Built " __DATE__,
+    lv_label_set_text_fmt(s_info, "Callsign and grid: tap them on the clock page.      %s%s",
                           ip[0] ? "IP " : "Wi-Fi not connected", ip);
+    fw_show();
+}
+
+// Full-screen notice while an update downloads, so nobody unplugs it or wonders why it froze.
+static void overlay_poll(lv_timer_t *t)
+{
+    fw_state_t st = fwupdate_state();
+    if (st == FW_FAILED || st == FW_AVAILABLE || st == FW_UP_TO_DATE) {
+        lv_timer_delete(s_overlay_timer);
+        s_overlay_timer = NULL;
+        lv_obj_delete(s_overlay);
+        s_overlay = NULL;
+        fw_show();
+        return;
+    }
+    int pct = fwupdate_progress();
+    lv_bar_set_value(s_overlay_bar, pct, LV_ANIM_OFF);
+    if (st == FW_REBOOTING) lv_label_set_text_fmt(s_overlay_lbl, "Installed %s\nRestarting...", fwupdate_latest());
+    else lv_label_set_text_fmt(s_overlay_lbl, "Updating to %s   %d%%\nPlease don't unplug the clock", fwupdate_latest(), pct);
+}
+
+static void on_fw_btn(lv_event_t *e)
+{
+    if (net_state() != NET_CONNECTED) {
+        s_fw_need_wifi = true;
+        fw_show();
+        return;
+    }
+    if (fwupdate_state() != FW_AVAILABLE) {
+        fwupdate_check_now();
+        fw_show();
+        return;
+    }
+    fwupdate_install();
+    s_overlay = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(s_overlay);
+    lv_obj_set_size(s_overlay, DISPLAY_W, DISPLAY_H);
+    lv_obj_set_style_bg_color(s_overlay, lv_color_hex(0x0B1220), 0);
+    lv_obj_set_style_bg_opa(s_overlay, LV_OPA_90, 0);
+    lv_obj_add_flag(s_overlay, LV_OBJ_FLAG_CLICKABLE);   // swallow taps and swipes meanwhile
+    s_overlay_lbl = label(s_overlay, &lv_font_montserrat_30, COL_TEXT, 0, 0, "Starting download...");
+    lv_obj_set_style_text_align(s_overlay_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(s_overlay_lbl, LV_ALIGN_CENTER, 0, -40);
+    s_overlay_bar = lv_bar_create(s_overlay);
+    lv_obj_set_size(s_overlay_bar, 500, 18);
+    lv_obj_align(s_overlay_bar, LV_ALIGN_CENTER, 0, 40);
+    lv_obj_set_style_bg_color(s_overlay_bar, lv_color_hex(COL_BTN), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_overlay_bar, lv_color_hex(COL_ON), LV_PART_INDICATOR);
+    s_overlay_timer = lv_timer_create(overlay_poll, 300, NULL);
 }
 
 static void on_tz(lv_event_t *e) { settings_set_tz(lv_roller_get_selected(s_roller)); }
@@ -189,8 +276,18 @@ void page_settings_build(void)
 
     label(scr, &lv_font_montserrat_20, COL_TEXT, RX, ROW(4) + 8, "Night level");
     s_dimb = slider(scr, ROW(4), 1, &s_dimb_val);
-    label(scr, &lv_font_montserrat_14, COL_DIM, RX, ROW(5) + 2,
-          "Night is when the sun is more than 6\xC2\xB0 below\nthe horizon at your grid (after civil dusk).");
+    label(scr, &lv_font_montserrat_14, COL_DIM, RX, ROW(4) + 44, "Night: sun more than 6\xC2\xB0 below the horizon at your grid.");
+
+    label(scr, &lv_font_montserrat_20, COL_TEXT, RX, ROW(5) + 22, "Firmware");
+    s_fw_status = label(scr, &lv_font_montserrat_14, COL_DIM, RX, ROW(5) + 48, "");
+    s_fw_btn = lv_button_create(scr);
+    lv_obj_set_size(s_fw_btn, 224, 40);
+    lv_obj_set_pos(s_fw_btn, CX, ROW(5) + 16);
+    lv_obj_set_style_bg_color(s_fw_btn, lv_color_hex(COL_BTN), 0);
+    lv_obj_set_style_shadow_width(s_fw_btn, 0, 0);
+    s_fw_btn_lbl = lv_label_create(s_fw_btn);
+    lv_obj_center(s_fw_btn_lbl);
+    lv_obj_add_event_cb(s_fw_btn, on_fw_btn, LV_EVENT_CLICKED, NULL);
 
     s_info = label(scr, &lv_font_montserrat_14, COL_DIM, 18, DISPLAY_H - 44, "");
 }

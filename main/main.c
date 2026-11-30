@@ -8,6 +8,7 @@
 #include "dx.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "fwupdate.h"
 #include "gps.h"
 #include "greyline.h"
 #include "sat.h"
@@ -57,6 +58,7 @@ void app_main(void)
     radar_start();
     swx_start();
     contests_start();
+    fwupdate_start();
 
     ESP_LOGI(TAG, "free memory: internal %u KB (largest block %u KB), PSRAM %u KB",
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),

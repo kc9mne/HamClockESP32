@@ -45,6 +45,12 @@ static esp_err_t on_http(esp_http_client_event_t *evt)
 
 bool http_get(const char *url, char **body, size_t *len)
 {
+    int status;
+    return http_get_status(url, body, len, &status);
+}
+
+bool http_get_status(const char *url, char **body, size_t *len, int *out_status)
+{
     body_t b = {0};
     esp_http_client_config_t cfg = {
         .url = url,
@@ -60,6 +66,7 @@ bool http_get(const char *url, char **body, size_t *len)
     esp_err_t err = esp_http_client_perform(c);
     int status = esp_http_client_get_status_code(c);
     esp_http_client_cleanup(c);
+    *out_status = err == ESP_OK ? status : 0;
 
     if (err == ESP_OK && status == 200 && b.buf) {
         *body = b.buf;

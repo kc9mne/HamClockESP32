@@ -31,6 +31,9 @@ static char s_ip[16], s_ssid[33], s_pass[65];
 // SWITCH_TIMEOUT_S we go back to the one that was working.
 #define SWITCH_TIMEOUT_S 25
 static volatile bool s_pending;
+// Connected from secrets.h with nothing saved yet: save it on connecting, so firmware built
+// without secrets.h (e.g. a GitHub release installed over the air) keeps the network.
+static bool s_save_on_connect;
 static char s_prev_ssid[33], s_prev_pass[65];
 static esp_timer_handle_t s_switch_timer;
 static void save_creds(const char *ssid, const char *password);
@@ -81,6 +84,11 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&e->ip_info.ip));
         ESP_LOGI(TAG, "connected to %s, IP %s", s_ssid, s_ip);
         s_state = NET_CONNECTED;
+        if (s_save_on_connect) {
+            s_save_on_connect = false;
+            save_creds(s_ssid, s_pass);
+            ESP_LOGI(TAG, "%s (from secrets.h) saved as the network to use", s_ssid);
+        }
         if (s_pending) {
             s_pending = false;
             esp_timer_stop(s_switch_timer);
@@ -173,6 +181,7 @@ void net_start(void)
     if (!ssid[0]) {
         strlcpy(ssid, WIFI_SSID, sizeof(ssid));
         strlcpy(pass, WIFI_PASSWORD, sizeof(pass));
+        s_save_on_connect = true;
     }
 #endif
     if (ssid[0]) {

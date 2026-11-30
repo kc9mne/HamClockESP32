@@ -21,3 +21,6 @@ CONFIG_LV_ASSERT_HANDLER_INCLUDE="shackclock_lv_assert.h"
 
 # Animated GIF decoding for the NWS radar loop.
 CONFIG_LV_USE_GIF=y
+
+# Over-the-air updates: a new version that crashes before marking itself good is rolled back.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

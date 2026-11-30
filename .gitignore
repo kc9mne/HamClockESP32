@@ -11,3 +11,6 @@ main/secrets.h
 tools/ne_data/
 tools/cty_data/
 tools/nexrad_data/
+
+# Release version, written by the GitHub release workflow (local builds use git describe)
+version.txt
