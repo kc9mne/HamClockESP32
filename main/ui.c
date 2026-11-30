@@ -428,8 +428,8 @@ static void on_map_tap(lv_event_t *e)
 {
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
-    int mx = p.x, my = p.y - MAP_Y;
-    if (my < 0 || my >= MAP_H) return;
+    int mx = p.x - DISPLAY_X0, my = p.y - DISPLAY_Y0 - MAP_Y;   // panel -> UI coordinates
+    if (mx < 0 || mx >= MAP_W || my < 0 || my >= MAP_H) return;
 
     // Nearest DX or POTA spot on the map, if one is close enough to be what was meant.
     int best = DXP_SNAP_PX * DXP_SNAP_PX + 1;
@@ -1732,6 +1732,9 @@ esp_err_t ui_start(void)
         return ESP_FAIL;
     }
     lv_obj_t *scr = lv_screen_active();
+    // On the bigger panels the 800x480 UI sits centred; dialogs on the top layer follow it.
+    display_frame(scr);
+    display_frame(lv_layer_top());
     lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);

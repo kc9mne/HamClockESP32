@@ -5,6 +5,7 @@
 
 #include "cJSON.h"
 #include "config.h"
+#include "sdkconfig.h"
 #include "esp_app_desc.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
@@ -22,7 +23,13 @@
 static const char *TAG = "fwupdate";
 
 #define LATEST_URL  "https://api.github.com/repos/" FW_REPO "/releases/latest"
+// Each board has its own image in a release; installing the other board's would leave a dark
+// screen, so only ever look for this one.
+#if CONFIG_SHACKCLOCK_BOARD_CROWPANEL_7_10
+#define ASSET_NAME  "shackclock-1024x600.bin"
+#else
 #define ASSET_NAME  "shackclock.bin"
+#endif
 #define CHECK_S     (24 * 3600)
 #define RETRY_S     (30 * 60)
 #define VALID_AFTER_S 60   // a new version that runs this long is kept

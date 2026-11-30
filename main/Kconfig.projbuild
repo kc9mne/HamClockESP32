@@ -1,0 +1,19 @@
+menu "ShackClock"
+
+choice SHACKCLOCK_BOARD
+    prompt "Board"
+    default SHACKCLOCK_BOARD_CROWPANEL_5
+    help
+        Which CrowPanel Advanced ESP32-P4 board to build for. The 7" and 10.1" boards share
+        the same 1024x600 MIPI-DSI panel, pins and Wi-Fi wiring, so one build covers both.
+        Build the 7"/10.1" firmware with sdkconfig.defaults.1024 (see README).
+
+config SHACKCLOCK_BOARD_CROWPANEL_5
+    bool "CrowPanel Advanced 5\" (800x480 RGB)"
+
+config SHACKCLOCK_BOARD_CROWPANEL_7_10
+    bool "CrowPanel Advanced 7\" / 10.1\" (1024x600 MIPI-DSI)"
+
+endchoice
+
+endmenu

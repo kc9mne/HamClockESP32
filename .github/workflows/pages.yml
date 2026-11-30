@@ -34,12 +34,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir site
-          cp web/index.html web/manifest.json site/
+          cp web/index.html web/manifest.json web/manifest-1024x600.json site/
           tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir site \
-            --pattern shackclock.bin --pattern bootloader.bin \
+            --pattern shackclock.bin --pattern shackclock-1024x600.bin --pattern bootloader.bin \
             --pattern partition-table.bin --pattern ota_data_initial.bin
-          sed -i "s/VERSION/${tag}/g" site/index.html site/manifest.json
+          sed -i "s/VERSION/${tag}/g" site/*.html site/*.json
           ls -l site
 
       - uses: actions/configure-pages@v5

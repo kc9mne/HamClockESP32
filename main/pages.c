@@ -52,6 +52,7 @@ lv_obj_t *pages_add(page_cb_t on_show, page_cb_t on_hide)
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x0B1220), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    display_frame(scr);
     s_pages[s_count++] = (page_t){.scr = scr, .on_show = on_show, .on_hide = on_hide};
     hook(scr);
     return scr;

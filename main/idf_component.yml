@@ -11,3 +11,5 @@ dependencies:
     version: ^0.16.1
 
   lvgl/lvgl: 9.1.0
+  # MIPI-DSI panel controller of the 7" and 10.1" boards (only used by that build).
+  espressif/esp_lcd_ek79007: "~1.0.2"

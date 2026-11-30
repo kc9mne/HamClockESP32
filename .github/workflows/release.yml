@@ -25,19 +25,30 @@ jobs:
         with:
           esp_idf_version: v5.5.4
           target: esp32p4
-          # Also a single image for flashing a new board at 0x0 over USB.
+          # Two firmwares: the 5" board (build/) and the 7"/10.1" 1024x600 boards (build-1024/),
+          # each also as a single image for flashing a new board at 0x0 over USB.
           # The component manager is pinned to the version this project is developed with: newer
           # ones stop on esp_hosted's optional USB dependencies ("Missing required kconfig option").
-          command: pip install -q idf-component-manager==2.5.2 && idf.py build && idf.py merge-bin -o shackclock-full.bin
+          command: >-
+            pip install -q idf-component-manager==2.5.2 &&
+            idf.py build && idf.py merge-bin -o shackclock-full.bin &&
+            idf.py -B build-1024 -D SDKCONFIG=build-1024/sdkconfig
+            -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.1024" build &&
+            idf.py -B build-1024 -D SDKCONFIG=build-1024/sdkconfig merge-bin -o shackclock-full.bin &&
+            cp build-1024/shackclock.bin build/shackclock-1024x600.bin &&
+            cp build-1024/shackclock-full.bin build/shackclock-full-1024x600.bin
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          # shackclock.bin is what clocks download; the bootloader, partition table and OTA data are
-          # for the browser installer (pages.yml), and shackclock-full.bin is all of them in one.
+          # shackclock.bin (5") and shackclock-1024x600.bin (7"/10.1") are what clocks download; the
+          # bootloader, partition table and OTA data (the same for both boards) are for the browser
+          # installer (pages.yml); the -full images are everything in one for esptool.
           files: |
             build/shackclock.bin
+            build/shackclock-1024x600.bin
             build/shackclock-full.bin
+            build/shackclock-full-1024x600.bin
             build/bootloader/bootloader.bin
             build/partition_table/partition-table.bin
             build/ota_data_initial.bin
