@@ -13,7 +13,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # The firmware reports this as its version (local builds use git describe instead).
       - name: Set version
@@ -25,7 +25,9 @@ jobs:
           esp_idf_version: v5.5.4
           target: esp32p4
           # Also a single image for flashing a new board at 0x0 over USB.
-          command: idf.py build && idf.py merge-bin -o shackclock-full.bin
+          # The component manager is pinned to the version this project is developed with: newer
+          # ones stop on esp_hosted's optional USB dependencies ("Missing required kconfig option").
+          command: pip install -q idf-component-manager==2.5.2 && idf.py build && idf.py merge-bin -o shackclock-full.bin
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
