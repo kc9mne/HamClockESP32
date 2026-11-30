@@ -44,6 +44,17 @@ cloud/satellite icon to switch time source (NTP or GPS), and the PSK panel for i
   Set the DIP switch beside it to **1 (UART1)**. In GPS mode the clock and grid square come from
   the receiver, so the clock works without internet.
 
+## Installing on a new board
+
+No tools needed: open **https://kc9mne.github.io/HamClockESP32/** in Chrome or Edge on a computer,
+plug the board's UART USB-C port in, click **Install** and pick the serial port (USB-SERIAL CH340;
+Windows and macOS may need the CH340 driver). Say yes to erasing for a new board. After it
+restarts, tap the Wi-Fi icon to join your network, tap the callsign to set yours and your grid,
+and set the time zone on the Settings page. Later updates install over Wi-Fi from Settings.
+
+The installer is `web/`, published to GitHub Pages by the release workflow with each release's
+images. It works with ESP32-P4 chips before revision v3.0, which is what these boards have.
+
 ## Building
 
 1. Install [ESP-IDF v5.5.4](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32p4/get-started/).
@@ -82,9 +93,10 @@ git tag v1.1.0
 git push origin v1.1.0
 ```
 
-Each release also has `shackclock-full.bin`, a complete image for setting up a **new** board
-over USB (`esptool.py --chip esp32p4 write_flash 0x0 shackclock-full.bin`). Don't use it on
-a board that's already set up: it clears the saved Wi-Fi and settings. Forks can point the
+Each release also has `shackclock-full.bin`, a complete image for flashing a **new** board with
+esptool instead of the browser installer (`esptool.py --chip esp32p4 write_flash 0x0
+shackclock-full.bin`). Don't use it on a board that's already set up: it clears the saved Wi-Fi
+and settings. Forks can point the
 clock at their own releases with `FW_REPO` in `main/config.h`.
 
 ## Generated data

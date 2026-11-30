@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install ShackClock</title>
+<meta name="description" content="Install ShackClock, a ham radio clock, on an Elecrow CrowPanel Advanced 5-inch ESP32-P4 from your browser.">
+<!-- ESP Web Tools (Tasmota fork, which supports the ESP32-P4), pinned. -->
+<script type="module" src="https://unpkg.com/tasmota-esp-web-tools@12.3.2/dist/web/install-button.js?module"></script>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b1220; --panel: #16213a; --text: #f2f5fa; --dim: #8a96a8;
+    --accent: #2e7dba; --utc: #5cd0ff; --good: #5ce06a; --warn: #ffd24a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 24px 64px; }
+  header { margin-bottom: 32px; }
+  h1 { font-size: 40px; line-height: 1.1; margin: 0 0 8px; letter-spacing: -0.5px; }
+  .sub { color: var(--dim); margin: 0; }
+  .ver { color: var(--utc); font-variant-numeric: tabular-nums; }
+  .install {
+    background: var(--panel); border-radius: 12px; padding: 28px;
+    display: flex; align-items: center; gap: 24px; flex-wrap: wrap; margin-bottom: 36px;
+  }
+  .install p { margin: 0; flex: 1 1 260px; color: var(--dim); }
+  esp-web-install-button button[slot="activate"] {
+    background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+    font: 600 18px system-ui, sans-serif; padding: 14px 28px; cursor: pointer;
+  }
+  esp-web-install-button button[slot="activate"]:hover { filter: brightness(1.12); }
+  .warn { color: var(--warn); }
+  h2 { font-size: 20px; margin: 36px 0 12px; }
+  ol, ul { padding-left: 22px; margin: 0; }
+  li { margin: 6px 0; }
+  li::marker { color: var(--dim); }
+  code { background: var(--panel); padding: 1px 6px; border-radius: 4px; font-size: 14px; }
+  a { color: var(--utc); }
+  footer { margin-top: 48px; color: var(--dim); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ShackClock</h1>
+    <p class="sub">A ham radio clock and dashboard for the Elecrow CrowPanel Advanced 5&Prime; ESP32-P4.
+      Latest version: <span class="ver">VERSION</span></p>
+  </header>
+
+  <section class="install">
+    <esp-web-install-button manifest="manifest.json">
+      <button slot="activate">Install</button>
+      <span slot="unsupported" class="warn">This browser can't talk to USB devices.
+        Use Chrome or Edge on a Windows, Mac or Linux computer.</span>
+      <span slot="not-allowed" class="warn">Open this page over https to install.</span>
+    </esp-web-install-button>
+    <p>Plug in the board, click Install and pick its serial port. It takes about a minute.</p>
+  </section>
+
+  <h2>Before you start</h2>
+  <ul>
+    <li>Use <b>Chrome or Edge</b> on a computer. Phones, Safari and Firefox can't do this.</li>
+    <li>Connect the board's <b>UART</b> USB-C port (one of its two USB-C ports). If no port shows up,
+      try the other one, and use a cable that carries data, not just power.</li>
+    <li>The port appears as <b>USB-SERIAL CH340</b>. Windows and macOS may need the
+      <a href="https://www.wch-ic.com/downloads/CH341SER_EXE.html">CH340 driver</a> first.</li>
+    <li>The installer asks whether to erase the device: say <b>yes</b> for a new board. To reinstall
+      on a board that's already set up, say <b>no</b> and its Wi-Fi and settings are kept.</li>
+  </ul>
+
+  <h2>After it restarts</h2>
+  <ol>
+    <li>Tap the <b>Wi-Fi icon</b> at the top right of the clock and pick your network.</li>
+    <li>Tap the <b>callsign</b> to set your own callsign and grid square.</li>
+    <li>Swipe left to the last page, <b>Settings</b>, for time zone, 12/24-hour clock, miles and brightness.</li>
+  </ol>
+  <p>From then on, updates install over Wi-Fi: Settings &rsaquo; Firmware &rsaquo; Check for update.</p>
+
+  <h2>Which boards</h2>
+  <p>The CrowPanel Advanced 5&Prime; ESP32-P4 (800&times;480, model DHE04005D) with an ESP32-P4 chip revision
+    before v3.0, which is what these boards have shipped with so far. The installer checks the chip and
+    won't offer this firmware for anything else.</p>
+
+  <footer>
+    Source, instructions and licence (MIT) on
+    <a href="https://github.com/kc9mne/HamClockESP32">GitHub</a>.
+    The installer uses <a href="https://github.com/Jason2866/esp-web-tools">ESP Web Tools</a>.
+  </footer>
+</main>
+</body>
+</html>
