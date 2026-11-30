@@ -19,6 +19,7 @@ Swipe left and right between pages:
 | **Beacons** | Which NCDXF/IARU beacon is transmitting on each band right now. |
 | **Contests** | Running and upcoming contests from the WA7BNM contest calendar. |
 | **Radar** | NWS radar loop: nearest NEXRAD site, its regional mosaic, or the whole continental US. |
+| **Settings** | Local time zone, 12- or 24-hour clock, km or miles, brightness, and dimming at night (after civil dusk at your grid). |
 
 ### More pages
 

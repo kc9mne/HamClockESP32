@@ -12,6 +12,7 @@
 #include "greyline.h"
 #include "pages.h"
 #include "psk.h"
+#include "settings.h"
 #include "station.h"
 #include "ui.h"
 
@@ -91,7 +92,7 @@ static void update(lv_timer_t *t)
         if (home) {
             double km, deg;
             dist_bearing(home_lat, home_lon, bc->lat, bc->lon, &km, &deg);
-            lv_label_set_text_fmt(s_info[f], "%s   %d km   %d\xC2\xB0", bc->where, (int)(km + 0.5), (int)(deg + 0.5));
+            lv_label_set_text_fmt(s_info[f], "%s   %d %s   %d\xC2\xB0", bc->where, settings_dist(km), settings_dist_unit(), (int)(deg + 0.5));
         } else {
             lv_label_set_text(s_info[f], bc->where);
         }

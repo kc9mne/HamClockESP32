@@ -14,6 +14,7 @@
 #include "nvs_flash.h"
 #include "net.h"
 #include "ota.h"
+#include "settings.h"
 #include "pota.h"
 #include "psk.h"
 #include "contests.h"
@@ -29,9 +30,6 @@ static const char *TAG = "main";
 void app_main(void)
 {
     ESP_LOGI(TAG, "ShackClock starting");
-    setenv("TZ", LOCAL_TZ, 1);
-    tzset();
-
     // Settings, caches and the Wi-Fi driver all live in NVS.
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -39,12 +37,13 @@ void app_main(void)
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
+    settings_load();   // also sets the time zone
     station_load();
 
     ESP_ERROR_CHECK(greyline_init());
     ESP_ERROR_CHECK(display_init());
     ESP_ERROR_CHECK(ui_start());
-    ESP_ERROR_CHECK(display_set_backlight(BACKLIGHT_PERCENT));
+    ESP_ERROR_CHECK(display_set_backlight(settings_brightness()));
 
     net_start();
     gps_start();

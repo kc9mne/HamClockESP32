@@ -24,6 +24,7 @@ void page_beacons_build(void);
 void page_contests_build(void);
 void page_dxlist_build(void);
 void page_ota_build(void);
+void page_settings_build(void);
 void page_spacewx_build(void);
 void page_bandplan_build(void);
 void page_radar_build(void);

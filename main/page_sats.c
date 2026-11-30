@@ -12,6 +12,7 @@
 #include "display.h"
 #include "esp_heap_caps.h"
 #include "pages.h"
+#include "settings.h"
 #include "sat.h"
 
 #define COL_TEXT 0xF2F5FA
@@ -71,18 +72,18 @@ static void rebuild(void)
             snprintf(buf, sizeof(buf), "no pass over 10\xC2\xB0 today");
             st = ST_NONE;
         } else {
-            struct tm a, l;
-            localtime_r(&s->pass.aos, &a);
-            localtime_r(&s->pass.los, &l);
+            char a[8], l[8];
+            settings_fmt_hm(a, sizeof(a), s->pass.aos);
+            settings_fmt_hm(l, sizeof(l), s->pass.los);
             long mins = (long)(s->pass.aos - now + 59) / 60;
             if (now >= s->pass.aos && now < s->pass.los) {
-                snprintf(buf, sizeof(buf), "UP NOW   max %d\xC2\xB0   until %02d:%02d", (int)(s->pass.max_el + 0.5f), l.tm_hour, l.tm_min);
+                snprintf(buf, sizeof(buf), "UP NOW   max %d\xC2\xB0   until %s", (int)(s->pass.max_el + 0.5f), l);
                 st = ST_UP;
             } else if (mins < 60) {
-                snprintf(buf, sizeof(buf), "%02d:%02d   %d\xC2\xB0   in %ld min", a.tm_hour, a.tm_min, (int)(s->pass.max_el + 0.5f), mins);
+                snprintf(buf, sizeof(buf), "%s   %d\xC2\xB0   in %ld min", a, (int)(s->pass.max_el + 0.5f), mins);
                 st = ST_SOON;
             } else {
-                snprintf(buf, sizeof(buf), "%02d:%02d   %d\xC2\xB0   in %ldh%02ld", a.tm_hour, a.tm_min, (int)(s->pass.max_el + 0.5f), mins / 60, mins % 60);
+                snprintf(buf, sizeof(buf), "%s   %d\xC2\xB0   in %ldh%02ld", a, (int)(s->pass.max_el + 0.5f), mins / 60, mins % 60);
             }
         }
         lv_table_set_cell_value(s_table, r + 1, C_PASS, buf);

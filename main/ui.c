@@ -25,6 +25,7 @@
 #include "nvs.h"
 #include "pages.h"
 #include "pota.h"
+#include "settings.h"
 #include "solar.h"
 #include "station.h"
 #include "sun.h"
@@ -404,9 +405,10 @@ static void dxp_update(time_t now)
     }
     double brg, d;
     dxp_geometry(&brg, &d);
-    int km = (int)(d * 6371.0 + 0.5), lp_km = (int)((2 * M_PI - d) * 6371.0 + 0.5);
-    lv_label_set_text_fmt(s_dxp_line[2], "SP  %3d\xC2\xB0  %d km", (int)(brg + 0.5) % 360, km);
-    lv_label_set_text_fmt(s_dxp_line[3], "LP  %3d\xC2\xB0  %d km", (int)(brg + 180.5) % 360, lp_km);
+    const char *u = settings_dist_unit();
+    lv_label_set_text_fmt(s_dxp_line[2], "SP  %3d\xC2\xB0  %d %s", (int)(brg + 0.5) % 360, settings_dist(d * 6371.0), u);
+    lv_label_set_text_fmt(s_dxp_line[3], "LP  %3d\xC2\xB0  %d %s", (int)(brg + 180.5) % 360,
+                          settings_dist((2 * M_PI - d) * 6371.0), u);
     time_t rise, set;
     if (now > CLOCK_VALID_AFTER && sun_rise_set(now, s_dxp.lat, s_dxp.lon, &rise, &set)) {
         struct tm a, b;
@@ -575,12 +577,7 @@ static void update_map(time_t now, bool valid)
     s_last_map = now;
 }
 
-static void fmt_hm(char *buf, size_t n, time_t t)
-{
-    struct tm l;
-    localtime_r(&t, &l);
-    snprintf(buf, n, "%02d:%02d", l.tm_hour, l.tm_min);
-}
+static void fmt_hm(char *buf, size_t n, time_t t) { settings_fmt_hm(buf, n, t); }
 
 static void update_iss_line(time_t now)
 {
@@ -635,9 +632,11 @@ static void update_header(time_t now, bool valid)
         lv_label_set_text(s_utc_title, buf);
         strftime(buf, sizeof(buf), "%H:%M:%S", &utc);
         lv_label_set_text(s_utc_time, buf);
-        strftime(buf, sizeof(buf), LOCAL_TZ_LABEL " (%Z)   %a %d %b", &loc);
+        // 12-hour mode: the big digits stay the same width and AM/PM goes in the title line.
+        bool h12 = settings_12h();
+        strftime(buf, sizeof(buf), h12 ? LOCAL_TZ_LABEL " (%Z)   %p   %a %d %b" : LOCAL_TZ_LABEL " (%Z)   %a %d %b", &loc);
         lv_label_set_text(s_loc_title, buf);
-        strftime(buf, sizeof(buf), "%H:%M:%S", &loc);
+        strftime(buf, sizeof(buf), h12 ? "%I:%M:%S" : "%H:%M:%S", &loc);
         lv_label_set_text(s_loc_time, buf);
 
         time_t rise, set;
@@ -1065,7 +1064,7 @@ static void update_psk_panel(uint32_t gen)
     }
 
     if (far) {
-        lv_label_set_text_fmt(s_psk_dx, "DX %s %d km", far->call, (int)(far->km + 0.5f));
+        lv_label_set_text_fmt(s_psk_dx, "DX %s %d %s", far->call, settings_dist(far->km), settings_dist_unit());
         lv_obj_set_style_text_color(s_psk_dx, lv_color_hex(COL_TEXT), 0);
     } else {
         lv_label_set_text(s_psk_dx, !n ? "no spots yet" : grid ? "no TX from here yet" : "nobody has heard you yet");
@@ -1601,6 +1600,28 @@ static lv_obj_t *make_tap_target(lv_obj_t *scr, int x, int y, int w, int h, lv_e
     return o;
 }
 
+// Backlight: the Settings brightness, or the night level while the sun is more than 6 degrees
+// below the horizon at the station (if dimming is on). Re-checked each minute and on any change.
+static uint32_t s_settings_seen = UINT32_MAX;
+static int s_backlight = -1;
+
+static void update_backlight(time_t now, bool valid, bool force)
+{
+    int want = settings_brightness();
+    if (settings_dim() && valid && s_de_valid) {
+        sun_pos_t sp;
+        sun_position(now, &sp);
+        const double r = M_PI / 180.0;
+        double el = asin(sin(s_de_lat * r) * sin(sp.declination_deg * r) +
+                         cos(s_de_lat * r) * cos(sp.declination_deg * r) * cos((s_de_lon - sp.subsolar_lon_deg) * r)) / r;
+        if (el < -6.0) want = settings_dim_brightness();
+    }
+    if (want != s_backlight || force) {
+        s_backlight = want;
+        display_set_backlight(want);
+    }
+}
+
 static void tick_cb(lv_timer_t *t)
 {
     time_t now = time(NULL);
@@ -1637,6 +1658,15 @@ static void tick_cb(lv_timer_t *t)
         update_iss_marker(now);
     }
     if (now % 60 == 0) dxp_update(now);   // its sunrise/sunset roll over each day
+    if (settings_generation() != s_settings_seen) {
+        // Units, clock format or brightness changed: redraw what shows them.
+        s_settings_seen = settings_generation();
+        dxp_update(now);
+        s_psk_panel_gen = UINT32_MAX;
+        update_backlight(now, valid, true);
+    } else if (now % 60 == 0) {
+        update_backlight(now, valid, false);
+    }
 }
 
 __attribute__((unused)) static void end_colour_test(lv_timer_t *t)
@@ -1787,6 +1817,7 @@ esp_err_t ui_start(void)
     page_beacons_build();
     page_contests_build();
     page_radar_build();
+    page_settings_build();
     pages_finish();
 
 #if SHOW_COLOUR_TEST

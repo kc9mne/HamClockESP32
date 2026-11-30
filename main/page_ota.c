@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 #include "display.h"
@@ -11,6 +12,7 @@
 #include "ota.h"
 #include "pages.h"
 #include "psk.h"
+#include "settings.h"
 #include "station.h"
 
 #define COL_TEXT 0xF2F5FA
@@ -26,6 +28,7 @@ enum { S_TIME = 0, S_PROG = 56, S_FREQ = 108, S_MODE = 190, S_CALL = 248, S_REF 
 enum { A_TIME = 0, A_PROG = 98, A_CALL = 150, A_REF = 264, A_KM = 372, A_NAME = 428, A_NOTE = 604 };
 
 static lv_obj_t *s_list, *s_status, *s_hdr[2], *s_mode_btn[2], *s_filt_btn[OTA_PROGS + 1];
+static lv_obj_t *s_km_hdr[2];
 static lv_timer_t *s_timer;
 static uint32_t s_gen = UINT32_MAX;
 static ota_item_t *s_items;
@@ -51,7 +54,7 @@ static void km_cell(lv_obj_t *row, int x, const ota_item_t *p)
     const double r = M_PI / 180.0;
     double c = sin(lat * r) * sin(p->lat * r) + cos(lat * r) * cos(p->lat * r) * cos((p->lon - lon) * r);
     char buf[12];
-    snprintf(buf, sizeof(buf), "%d", (int)(6371.0 * acos(c > 1 ? 1 : c < -1 ? -1 : c) + 0.5));
+    snprintf(buf, sizeof(buf), "%d", settings_dist(6371.0 * acos(c > 1 ? 1 : c < -1 ? -1 : c)));
     cell(row, x, 52, COL_DIM, buf);
 }
 
@@ -111,12 +114,12 @@ static void rebuild(void)
     if (!at) {
         lv_label_set_text(s_status, ota_failed(s_alerts) ? "download failed, retrying" : "downloading from spothole.app...");
     } else {
-        struct tm l;
-        localtime_r(&at, &l);
+        char hm[8];
+        settings_fmt_hm(hm, sizeof(hm), at);
         const char *what = s_alerts ? "planned activations" : "activators on the air (last hour)";
         int n = shown ? snprintf(info, sizeof(info), "%d %s", shown, what) : snprintf(info, sizeof(info), "no %s", what);
         if (shown == MAX_ROWS) n += snprintf(info + n, sizeof(info) - n, " (first %d)", MAX_ROWS);
-        snprintf(info + n, sizeof(info) - n, "   updated %02d:%02d%s   spothole.app", l.tm_hour, l.tm_min,
+        snprintf(info + n, sizeof(info) - n, "   updated %s%s   spothole.app", hm,
                  ota_failed(s_alerts) ? ", last try failed" : "");
         lv_label_set_text(s_status, info);
     }
@@ -180,6 +183,7 @@ static void on_filter(lv_event_t *e)
 
 static void on_show(void)
 {
+    for (int i = 0; i < 2; i++) lv_label_set_text(s_km_hdr[i], settings_dist_unit());
     ota_set_active(true);
     s_gen = UINT32_MAX;
     poll(NULL);
@@ -214,7 +218,7 @@ static lv_obj_t *button(lv_obj_t *p, const char *text, int x, int w, uint32_t co
 }
 
 // One row of column headings; returns a container so the two sets can be swapped.
-static lv_obj_t *headings(lv_obj_t *scr, const int *xs, const char *const *names, int n)
+static lv_obj_t *headings(lv_obj_t *scr, const int *xs, const char *const *names, int n, lv_obj_t **km)
 {
     lv_obj_t *box = lv_obj_create(scr);
     lv_obj_remove_style_all(box);
@@ -227,6 +231,7 @@ static lv_obj_t *headings(lv_obj_t *scr, const int *xs, const char *const *names
         lv_obj_set_style_text_color(l, lv_color_hex(COL_DIM), 0);
         lv_obj_set_pos(l, xs[i] + 4, 0);
         lv_label_set_text(l, names[i]);
+        if (!strcmp(names[i], "km")) *km = l;
     }
     return box;
 }
@@ -270,8 +275,8 @@ void page_ota_build(void)
     static const char *const sn[] = {"UTC", "Prog", "kHz", "Mode", "Activator", "Ref", "km", "Name"};
     static const int ax[] = {A_TIME, A_PROG, A_CALL, A_REF, A_KM, A_NAME, A_NOTE};
     static const char *const an[] = {"Starts", "Prog", "Activator", "Ref", "km", "Name", "Freq / notes"};
-    s_hdr[0] = headings(scr, sx, sn, 8);
-    s_hdr[1] = headings(scr, ax, an, 7);
+    s_hdr[0] = headings(scr, sx, sn, 8, &s_km_hdr[0]);
+    s_hdr[1] = headings(scr, ax, an, 7, &s_km_hdr[1]);
 
     // Scrolls vertically; sideways swipes still go to the page switcher.
     s_list = lv_obj_create(scr);

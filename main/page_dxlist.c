@@ -10,6 +10,7 @@
 #include "esp_heap_caps.h"
 #include "pages.h"
 #include "psk.h"
+#include "settings.h"
 #include "station.h"
 
 #define COL_TEXT 0xF2F5FA
@@ -20,7 +21,7 @@
 // Column x positions and widths
 enum { C_TIME = 10, C_FREQ = 66, C_CALL = 160, C_CTRY = 290, C_KM = 450, C_SPOT = 520, C_CMT = 630 };
 
-static lv_obj_t *s_list, *s_status;
+static lv_obj_t *s_list, *s_status, *s_km_hdr;
 static lv_timer_t *s_timer;
 static uint32_t s_gen = UINT32_MAX;
 static dx_spot_t *s_spots;
@@ -66,7 +67,7 @@ static void rebuild(void)
         if (home) {
             const double r = M_PI / 180.0;
             double c = sin(home_lat * r) * sin(sp->lat * r) + cos(home_lat * r) * cos(sp->lat * r) * cos((sp->lon - home_lon) * r);
-            snprintf(buf, sizeof(buf), "%d", (int)(6371.0 * acos(c > 1 ? 1 : c < -1 ? -1 : c) + 0.5));
+            snprintf(buf, sizeof(buf), "%d", settings_dist(6371.0 * acos(c > 1 ? 1 : c < -1 ? -1 : c)));
             cell(row, C_KM, 64, COL_DIM, buf);
         }
         cell(row, C_SPOT, 106, COL_DIM, sp->spotter);
@@ -88,6 +89,7 @@ static void poll(lv_timer_t *t)
 
 static void on_show(void)
 {
+    lv_label_set_text(s_km_hdr, settings_dist_unit());
     s_gen = UINT32_MAX;
     poll(NULL);
     s_timer = lv_timer_create(poll, 2000, NULL);
@@ -101,13 +103,14 @@ static void on_hide(void)
     }
 }
 
-static void header(lv_obj_t *scr, int x, const char *t)
+static lv_obj_t *header(lv_obj_t *scr, int x, const char *t)
 {
     lv_obj_t *l = lv_label_create(scr);
     lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(l, lv_color_hex(COL_DIM), 0);
     lv_obj_set_pos(l, 10 + x, 46);
     lv_label_set_text(l, t);
+    return l;
 }
 
 void page_dxlist_build(void)
@@ -130,7 +133,7 @@ void page_dxlist_build(void)
     header(scr, C_FREQ, "kHz");
     header(scr, C_CALL, "DX");
     header(scr, C_CTRY, "Country");
-    header(scr, C_KM, "km");
+    s_km_hdr = header(scr, C_KM, "km");
     header(scr, C_SPOT, "Spotter");
     header(scr, C_CMT, "Comment");
 

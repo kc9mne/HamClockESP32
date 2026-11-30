@@ -9,6 +9,7 @@
 #include "pages.h"
 #include "radar.h"
 #include "station.h"
+#include "settings.h"
 
 #define COL_TEXT 0xF2F5FA
 #define COL_DIM  0x8A96A8
@@ -84,12 +85,12 @@ static void poll(lv_timer_t *t)
     size_t o = 0;
     double km;
     if (radar_view() == RADAR_LOCAL && radar_site(&km)) {
-        o += snprintf(info + o, sizeof(info) - o, "%d km from %.4s   ", (int)(km + 0.5), station_grid());
+        o += snprintf(info + o, sizeof(info) - o, "%d %s from %.4s   ", settings_dist(km), settings_dist_unit(), station_grid());
     }
     if (s_shown && s_shown_view == radar_view()) {
-        struct tm l;
-        localtime_r(&s_shown_at, &l);
-        o += snprintf(info + o, sizeof(info) - o, "downloaded %02d:%02d   ", l.tm_hour, l.tm_min);
+        char hm[8];
+        settings_fmt_hm(hm, sizeof(hm), s_shown_at);
+        o += snprintf(info + o, sizeof(info) - o, "downloaded %s   ", hm);
     }
     radar_state_t st = radar_state();
     if (st == RADAR_LOADING) snprintf(info + o, sizeof(info) - o, "downloading...");
