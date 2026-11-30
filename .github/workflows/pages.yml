@@ -1,5 +1,5 @@
 # Publishes the browser installer (web/) to GitHub Pages with the latest release's images, after
-# each successful release build (or by hand from the Actions tab). It runs on the main branch,
+# each successful release build, when web/ changes, or by hand from the Actions tab. It runs on the main branch,
 # which the github-pages environment allows to deploy; the tag-triggered release run isn't.
 name: Installer page
 
@@ -7,6 +7,10 @@ on:
   workflow_run:
     workflows: [Release]
     types: [completed]
+  # Also when the page itself changes.
+  push:
+    branches: [main]
+    paths: ['web/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -20,7 +24,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -41,9 +45,11 @@ jobs:
           sed -i "s/VERSION/${tag}/g" site/index.html site/manifest.json
           ls -l site
 
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
