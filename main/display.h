@@ -1,4 +1,5 @@
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
 #include "lvgl.h"
@@ -34,3 +35,7 @@ esp_err_t display_set_backlight(uint8_t percent);
 // with lv_obj_set_pos/align land inside it; touch points from lv_indev_get_point are panel
 // coordinates, so subtract DISPLAY_X0/Y0 from them.
 void display_frame(lv_obj_t *scr);
+
+// Touch health: when the touch controller last answered (esp_timer µs) and how many times its
+// I2C bus has been reset. False if there is no touch controller.
+bool display_touch_status(int64_t *ok_us, uint32_t *resets);

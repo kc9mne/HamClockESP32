@@ -2,6 +2,7 @@
 
 #include "driver/ledc.h"
 #include "esp_check.h"
+#include "health.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "board";
@@ -77,7 +78,10 @@ esp_err_t board_backlight(uint8_t percent)
     ESP_RETURN_ON_ERROR(ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty), TAG, "duty");
     return ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
 #else
-    uint8_t buf[2] = {STC8_REG_PWM + STC8_PWM_BACKLIGHT, percent > 100 ? 100 : percent};
-    return i2c_master_transmit(s_stc8, buf, sizeof(buf), 1000);
+    uint8_t buf[2] = {STC8_REG_PWM + STC8_PWM_BACKLIGHT, percent};
+    HEALTH_ENTER("backlight write");
+    esp_err_t err = i2c_master_transmit(s_stc8, buf, sizeof(buf), 100);
+    HEALTH_LEAVE();
+    return err;
 #endif
 }

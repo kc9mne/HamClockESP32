@@ -579,35 +579,47 @@ static void update_map(time_t now, bool valid)
 
 static void fmt_hm(char *buf, size_t n, time_t t) { settings_fmt_hm(buf, n, t); }
 
+// The header info lines scroll when they don't fit, and LVGL restarts the scroll whenever a
+// label's text is set, so only touch them when the text actually changes.
+static void set_info(lv_obj_t *l, const char *fmt, ...)
+{
+    char buf[128];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    if (strcmp(lv_label_get_text(l), buf) != 0) lv_label_set_text(l, buf);
+}
+
 static void update_iss_line(time_t now)
 {
     sat_info_t info;
     int feat = sat_featured();
     if (feat < 0 || !sat_info(feat, &info)) {
-        lv_label_set_text(s_info_iss, sat_count() ? "SAT  pick one on the Satellites page" : "SAT  waiting for orbit data");
+        set_info(s_info_iss, "%s", sat_count() ? "SAT  pick one on the Satellites page" : "SAT  waiting for orbit data");
         lv_obj_set_style_text_color(s_info_iss, lv_color_hex(COL_DIM), 0);
         return;
     }
     const sat_pass_t *ps = &info.pass;
     if (info.have_pass && now >= ps->los) sat_recompute();   // that pass is over; find the next
     if (!info.have_pass) {
-        lv_label_set_text_fmt(s_info_iss, "%s  no pass over 10\xC2\xB0 today", info.name);
+        set_info(s_info_iss, "%s  no pass over 10\xC2\xB0 today", info.name);
         lv_obj_set_style_text_color(s_info_iss, lv_color_hex(COL_DIM), 0);
         return;
     }
     char hm[8];
     if (now >= ps->aos && now < ps->los) {
         fmt_hm(hm, sizeof(hm), ps->los);
-        lv_label_set_text_fmt(s_info_iss, "%s  UP  %d\xC2\xB0  til %s", info.name, (int)(ps->max_el + 0.5f), hm);
+        set_info(s_info_iss, "%s  UP  %d\xC2\xB0  til %s", info.name, (int)(ps->max_el + 0.5f), hm);
         lv_obj_set_style_text_color(s_info_iss, lv_color_hex(COL_GOOD), 0);
         return;
     }
     long mins = (long)(ps->aos - now + 59) / 60;
     fmt_hm(hm, sizeof(hm), ps->aos);
     if (mins < 60) {
-        lv_label_set_text_fmt(s_info_iss, "%s  %s  %d\xC2\xB0  in %ldm", info.name, hm, (int)(ps->max_el + 0.5f), mins);
+        set_info(s_info_iss, "%s  %s  %d\xC2\xB0  in %ldm", info.name, hm, (int)(ps->max_el + 0.5f), mins);
     } else {
-        lv_label_set_text_fmt(s_info_iss, "%s  %s  %d\xC2\xB0  in %ldh%02ldm", info.name, hm, (int)(ps->max_el + 0.5f),
+        set_info(s_info_iss, "%s  %s  %d\xC2\xB0  in %ldh%02ldm", info.name, hm, (int)(ps->max_el + 0.5f),
                               mins / 60, mins % 60);
     }
     lv_obj_set_style_text_color(s_info_iss, lv_color_hex(mins <= 15 ? COL_WARN : COL_TEXT), 0);
@@ -621,9 +633,9 @@ static void update_header(time_t now, bool valid)
         lv_label_set_text(s_utc_time, "--:--:--");
         lv_label_set_text(s_loc_title, LOCAL_TZ_LABEL);
         lv_label_set_text(s_loc_time, "--:--:--");
-        lv_label_set_text(s_info_sun, "--");
-        lv_label_set_text(s_info_moon, "--");
-        lv_label_set_text(s_info_iss, "ISS  --");
+        set_info(s_info_sun, "--");
+        set_info(s_info_moon, "--");
+        set_info(s_info_iss, "ISS  --");
     } else {
         struct tm utc, loc;
         gmtime_r(&now, &utc);
@@ -644,15 +656,15 @@ static void update_header(time_t now, bool valid)
             char r[8], st[8];
             fmt_hm(r, sizeof(r), rise);
             fmt_hm(st, sizeof(st), set);
-            lv_label_set_text_fmt(s_info_sun, LV_SYMBOL_UP " %s     " LV_SYMBOL_DOWN " %s", r, st);
+            set_info(s_info_sun, LV_SYMBOL_UP " %s     " LV_SYMBOL_DOWN " %s", r, st);
         } else {
-            lv_label_set_text(s_info_sun, "no rise/set today");
+            set_info(s_info_sun, "no rise/set today");
         }
 
         double illum, age;
         const char *phase;
         moon_phase(now, &illum, &age, &phase);
-        lv_label_set_text_fmt(s_info_moon, "%d%%   %s", (int)(illum * 100.0 + 0.5), phase);
+        set_info(s_info_moon, "%d%%   %s", (int)(illum * 100.0 + 0.5), phase);
         int idx = (int)(age / 29.530588853 * ICON_MOON_PHASES + 0.5) % ICON_MOON_PHASES;
         lv_image_set_src(s_moon_icon, icon_moon_phases[idx]);
 

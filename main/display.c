@@ -18,6 +18,8 @@
 #endif
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
+#include "esp_timer.h"
+#include "health.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -207,7 +209,95 @@ static esp_err_t lvgl_init(void)
 }
 
 // GT911 capacitive touch on the shared I2C bus. It answers at 0x5D or 0x14 depending on the
-// INT line level at reset, so try both.
+// INT line level at reset, so try both. Espressif's driver does the reset and finds the chip;
+// after that we poll the chip ourselves, because:
+//  - the driver's I2C reads wait forever, so a stuck bus would freeze the whole screen, and
+//  - its interrupt mode goes deaf for good if one INT edge is missed.
+// Here every read has a short time limit, a stuck bus is reset, and polling can't miss a touch.
+#define TOUCH_I2C_TIMEOUT_MS 25
+#define TOUCH_POLL_MS        20
+#define GT911_STATUS_REG     0x814E   // bit 7: new data; bits 0-3: number of points
+
+static i2c_master_dev_handle_t s_tp_dev;
+static bool s_tp_pressed;
+static int16_t s_tp_x, s_tp_y;
+static uint32_t s_tp_errors;      // consecutive failed reads
+static uint32_t s_tp_resets;      // bus resets since start-up
+static int64_t s_tp_ok_us;        // last good read
+static int64_t s_tp_retry_us;     // after a failure, don't try again before this
+static int64_t s_tp_report_us;    // last fresh report from the chip
+
+static esp_err_t gt911_read(uint16_t reg, uint8_t *buf, size_t n)
+{
+    const uint8_t r[2] = {reg >> 8, reg & 0xFF};
+    return i2c_master_transmit_receive(s_tp_dev, r, sizeof(r), buf, n, TOUCH_I2C_TIMEOUT_MS);
+}
+
+static esp_err_t gt911_ack(void)
+{
+    const uint8_t w[3] = {GT911_STATUS_REG >> 8, GT911_STATUS_REG & 0xFF, 0};
+    return i2c_master_transmit(s_tp_dev, w, sizeof(w), TOUCH_I2C_TIMEOUT_MS);
+}
+
+static void touch_failed(esp_err_t err, int64_t now)
+{
+    s_tp_pressed = false;
+    s_tp_errors++;
+    if (s_tp_errors == 1 || s_tp_errors % 50 == 0) {
+        ESP_LOGW(TAG, "touch read failed (%s), %lu in a row", esp_err_to_name(err), (unsigned long)s_tp_errors);
+    }
+    // A slave that stopped mid-byte can hold SDA low; clocking the bus out of it usually frees it.
+    if (s_tp_errors % 3 == 0) {
+        esp_err_t r = i2c_master_bus_reset(board_i2c_bus());
+        s_tp_resets++;
+        ESP_LOGW(TAG, "I2C bus reset (%s), %lu so far", esp_err_to_name(r), (unsigned long)s_tp_resets);
+    }
+    s_tp_retry_us = now + (s_tp_errors < 10 ? 100 : 1000) * 1000LL;
+}
+
+static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    int64_t now = esp_timer_get_time();
+    if (now >= s_tp_retry_us) {
+        HEALTH_ENTER("touch read");
+        uint8_t buf[9];   // status, then the first point: id, x lo/hi, y lo/hi, size lo/hi, reserved
+        esp_err_t err = gt911_read(GT911_STATUS_REG, buf, sizeof(buf));
+        if (err == ESP_OK && (buf[0] & 0x80)) {
+            uint8_t n = buf[0] & 0x0F;
+            s_tp_pressed = n > 0 && n <= 5;
+            if (s_tp_pressed) {
+                int x = buf[2] | buf[3] << 8, y = buf[4] | buf[5] << 8;
+                s_tp_x = x < PANEL_W ? x : PANEL_W - 1;
+                s_tp_y = y < PANEL_H ? y : PANEL_H - 1;
+            }
+            s_tp_report_us = now;
+            err = gt911_ack();
+        }
+        HEALTH_LEAVE();
+        if (err == ESP_OK) {
+            if (s_tp_errors) ESP_LOGI(TAG, "touch working again");
+            s_tp_errors = 0;
+            s_tp_ok_us = now;
+        } else {
+            touch_failed(err, now);
+        }
+        // The chip reports about every 10 ms while a finger is down; if it goes quiet, let go
+        // rather than leave a button held down.
+        if (s_tp_pressed && now - s_tp_report_us > 500 * 1000) s_tp_pressed = false;
+    }
+    data->point.x = s_tp_x;
+    data->point.y = s_tp_y;
+    data->state = s_tp_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+bool display_touch_status(int64_t *ok_us, uint32_t *resets)
+{
+    if (!s_tp_dev) return false;
+    *ok_us = s_tp_ok_us;
+    *resets = s_tp_resets;
+    return true;
+}
+
 static esp_err_t touch_init(void)
 {
     esp_lcd_panel_io_i2c_config_t io_cfg = {
@@ -239,9 +329,22 @@ static esp_err_t touch_init(void)
     }
     ESP_RETURN_ON_ERROR(err, TAG, "GT911 not found");
 
-    const lvgl_port_touch_cfg_t touch_cfg = {.disp = s_disp, .handle = tp};
-    ESP_RETURN_ON_FALSE(lvgl_port_add_touch(&touch_cfg), ESP_FAIL, TAG, "lvgl touch");
-    ESP_LOGI(TAG, "touch ready (GT911 at 0x%02X)", io_cfg.dev_addr);
+    const i2c_device_config_t dev_cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = io_cfg.dev_addr,
+        .scl_speed_hz = 400000,
+    };
+    ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(board_i2c_bus(), &dev_cfg, &s_tp_dev), TAG, "touch dev");
+    s_tp_ok_us = esp_timer_get_time();
+
+    lvgl_port_lock(0);
+    lv_indev_t *indev = lv_indev_create();
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(indev, touch_read);
+    lv_indev_set_disp(indev, s_disp);
+    lv_timer_set_period(lv_indev_get_read_timer(indev), TOUCH_POLL_MS);
+    lvgl_port_unlock();
+    ESP_LOGI(TAG, "touch ready (GT911 at 0x%02X, polled every %d ms)", io_cfg.dev_addr, TOUCH_POLL_MS);
     return ESP_OK;
 }
 

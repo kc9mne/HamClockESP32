@@ -24,3 +24,12 @@ CONFIG_LV_USE_GIF=y
 
 # Over-the-air updates: a new version that crashes before marking itself good is rolled back.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# TLS buffers (~30 KB per HTTPS connection) go in PSRAM. Several feeds download at once after
+# Wi-Fi connects; with the buffers in internal RAM that burst ran the Wi-Fi driver out of
+# memory and hung or crashed about one boot in three.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+
+# 5" RGB panel: if the frame-buffer DMA from PSRAM ever falls behind, the picture slips sideways
+# and stays wrapped. Restarting the transfer at every vertical blank limits that to one frame.
+CONFIG_LCD_RGB_RESTART_IN_VSYNC=y

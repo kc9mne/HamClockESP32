@@ -5,6 +5,7 @@
 
 #include "display.h"
 #include "fwupdate.h"
+#include "health.h"
 #include "net.h"
 #include "pages.h"
 #include "settings.h"
@@ -19,7 +20,7 @@
 #define ROW(i) (50 + (i) * 56)
 
 static lv_obj_t *s_roller, *s_h24, *s_h12, *s_km, *s_mi, *s_bri, *s_bri_val, *s_dim, *s_dimb, *s_dimb_val, *s_info;
-static lv_obj_t *s_fw_status, *s_fw_btn, *s_fw_btn_lbl, *s_overlay, *s_overlay_lbl, *s_overlay_bar;
+static lv_obj_t *s_restart, *s_fw_status, *s_fw_btn, *s_fw_btn_lbl, *s_overlay, *s_overlay_lbl, *s_overlay_bar;
 static lv_timer_t *s_timer, *s_overlay_timer;
 
 static lv_obj_t *label(lv_obj_t *p, const lv_font_t *f, uint32_t c, int x, int y, const char *text)
@@ -96,6 +97,22 @@ static void info(lv_timer_t *t)
     lv_label_set_text_fmt(s_info, "Callsign and grid: tap them on the clock page.      %s%s",
                           ip[0] ? "IP " : "Wi-Fi not connected", ip);
     fw_show();
+
+    char why[96], when[40] = "";
+    time_t at;
+    if (health_last(why, sizeof(why), &at)) {
+        if (at) {
+            struct tm tm;
+            char hm[16];
+            localtime_r(&at, &tm);
+            settings_fmt_hm(hm, sizeof(hm), at);
+            strftime(when, sizeof(when), "%d %b ", &tm);
+            strlcat(when, hm, sizeof(when));
+        }
+        lv_label_set_text_fmt(s_restart, "Last unexpected restart%s%s:\n%s", when[0] ? ", " : "", when, why);
+    } else {
+        lv_label_set_text(s_restart, "No unexpected restarts.");
+    }
 }
 
 // Full-screen notice while an update downloads, so nobody unplugs it or wonders why it froze.
@@ -288,6 +305,10 @@ void page_settings_build(void)
     s_fw_btn_lbl = lv_label_create(s_fw_btn);
     lv_obj_center(s_fw_btn_lbl);
     lv_obj_add_event_cb(s_fw_btn, on_fw_btn, LV_EVENT_CLICKED, NULL);
+
+    s_restart = label(scr, &lv_font_montserrat_14, COL_DIM, 18, DISPLAY_H - 84, "");
+    lv_obj_set_width(s_restart, 340);
+    lv_label_set_long_mode(s_restart, LV_LABEL_LONG_WRAP);
 
     s_info = label(scr, &lv_font_montserrat_14, COL_DIM, 18, DISPLAY_H - 44, "");
 }
