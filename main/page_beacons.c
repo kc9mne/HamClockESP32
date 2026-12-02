@@ -145,7 +145,7 @@ static lv_obj_t *label(lv_obj_t *p, const lv_font_t *f, uint32_t c, int x, int y
 
 void page_beacons_build(void)
 {
-    lv_obj_t *scr = pages_add(on_show, on_hide);
+    lv_obj_t *scr = pages_add("beacons", "Beacons", on_show, on_hide);
     label(scr, &lv_font_montserrat_20, COL_TEXT, 16, 12, "NCDXF / IARU beacons");
     label(scr, &lv_font_montserrat_14, COL_DIM, 16, 40,
           "Call in CW, then four 1 s dashes at 100 W, 10 W, 1 W, 0.1 W. Every 3 minutes on each band.");

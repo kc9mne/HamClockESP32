@@ -170,7 +170,7 @@ void page_sats_build(void)
 {
     s_row_sat = heap_caps_calloc(SAT_MAX, sizeof(int), MALLOC_CAP_SPIRAM);
     s_row_style = heap_caps_calloc(SAT_MAX, 1, MALLOC_CAP_SPIRAM);
-    lv_obj_t *scr = pages_add(on_show, on_hide);
+    lv_obj_t *scr = pages_add("sats", "Satellites", on_show, on_hide);
 
     lv_obj_t *t = lv_label_create(scr);
     lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0);

@@ -98,7 +98,7 @@ static void on_hide(void)
 void page_contests_build(void)
 {
     s_items = heap_caps_malloc(CONTEST_MAX * sizeof(contest_t), MALLOC_CAP_SPIRAM);
-    lv_obj_t *scr = pages_add(on_show, on_hide);
+    lv_obj_t *scr = pages_add("contests", "Contests", on_show, on_hide);
 
     lv_obj_t *t = lv_label_create(scr);
     lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0);

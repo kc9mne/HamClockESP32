@@ -163,7 +163,7 @@ static lv_obj_t *button(lv_obj_t *p, const char *text, int x, int y, int w, lv_e
 
 void page_radar_build(void)
 {
-    lv_obj_t *scr = pages_add(on_show, on_hide);
+    lv_obj_t *scr = pages_add("radar", "Radar", on_show, on_hide);
 
     // The loop first, so the bar draws over it.
     s_placeholder = label(scr, &lv_font_montserrat_20, COL_DIM, DISPLAY_W / 2 - 70, DISPLAY_H / 2 - 10, "Loading radar...");

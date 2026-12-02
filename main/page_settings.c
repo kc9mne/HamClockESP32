@@ -230,6 +230,102 @@ static lv_obj_t *slider(lv_obj_t *p, int y, int min, lv_obj_t **val)
     return s;
 }
 
+// ---- Pages dialog: start page and which pages are on ----
+
+static lv_obj_t *s_pg_dlg, *s_pg_home[16], *s_pg_sw[16];
+
+static void pg_refresh(void)
+{
+    for (int i = 0; i < pages_count() && i < 16; i++) {
+        set_checked(s_pg_home[i], i == pages_home());
+        set_checked(s_pg_sw[i], pages_is_on(i));
+        if (pages_is_locked(i)) lv_obj_add_state(s_pg_sw[i], LV_STATE_DISABLED);
+        else lv_obj_remove_state(s_pg_sw[i], LV_STATE_DISABLED);
+    }
+}
+
+static void on_pg_home(lv_event_t *e)
+{
+    pages_set_home((int)(intptr_t)lv_event_get_user_data(e));
+    pg_refresh();
+}
+
+static void on_pg_switch(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    pages_set_on(i, lv_obj_has_state(s_pg_sw[i], LV_STATE_CHECKED));
+    pg_refresh();
+}
+
+static void close_pages(lv_event_t *e)
+{
+    if (s_pg_dlg) lv_obj_delete_async(s_pg_dlg);
+    s_pg_dlg = NULL;
+}
+
+static void open_pages(lv_event_t *e)
+{
+    if (s_pg_dlg) return;
+    s_pg_dlg = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(s_pg_dlg);
+    lv_obj_set_size(s_pg_dlg, DISPLAY_W, DISPLAY_H);
+    lv_obj_set_style_bg_color(s_pg_dlg, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(s_pg_dlg, LV_OPA_60, 0);
+    lv_obj_add_flag(s_pg_dlg, LV_OBJ_FLAG_CLICKABLE);   // swallow taps behind the panel
+
+    lv_obj_t *p = lv_obj_create(s_pg_dlg);
+    lv_obj_set_size(p, UI_SX(560), DISPLAY_H - 24);
+    lv_obj_center(p);
+    lv_obj_set_style_bg_color(p, lv_color_hex(0x16213A), 0);
+    lv_obj_set_style_border_width(p, 0, 0);
+    lv_obj_set_style_pad_all(p, 0, 0);
+    lv_obj_remove_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    label(p, &lv_font_montserrat_20, COL_TEXT, 16, 12, "Pages");
+    lv_obj_t *hint = label(p, &lv_font_montserrat_14, COL_DIM, 16, 50, "Start: shown at power-up.  Off: skipped when swiping.");
+    lv_obj_set_width(hint, UI_SX(560) - 32);
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_DOT);
+    lv_obj_t *done = lv_button_create(p);
+    lv_obj_set_size(done, 100, 40);
+    lv_obj_align(done, LV_ALIGN_TOP_RIGHT, -12, 8);
+    lv_obj_set_style_bg_color(done, lv_color_hex(COL_ON), 0);
+    lv_obj_set_style_shadow_width(done, 0, 0);
+    lv_obj_t *dt = lv_label_create(done);
+    lv_label_set_text(dt, "Done");
+    lv_obj_center(dt);
+    lv_obj_add_event_cb(done, close_pages, LV_EVENT_CLICKED, NULL);
+
+    // The rows scroll if they don't all fit (5" panel).
+    lv_obj_t *list = lv_obj_create(p);
+    lv_obj_remove_style_all(list);
+    lv_obj_set_pos(list, 0, 74);
+    lv_obj_set_size(list, UI_SX(560), DISPLAY_H - 24 - 74 - 8);
+    lv_obj_set_scroll_dir(list, LV_DIR_VER);
+    lv_obj_remove_flag(list, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    const int row = 44, w = UI_SX(560);
+    for (int i = 0; i < pages_count() && i < 16; i++) {
+        int y = i * row;
+        label(list, &lv_font_montserrat_20, COL_TEXT, 16, y + 8, pages_name(i));
+        lv_obj_t *b = s_pg_home[i] = lv_button_create(list);
+        lv_obj_set_size(b, 84, 34);
+        lv_obj_set_pos(b, w - 190, y + 3);
+        lv_obj_set_style_bg_color(b, lv_color_hex(COL_BTN), 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(COL_ON), LV_STATE_CHECKED);
+        lv_obj_set_style_shadow_width(b, 0, 0);
+        lv_obj_t *t = lv_label_create(b);
+        lv_label_set_text(t, "Start");
+        lv_obj_center(t);
+        lv_obj_add_event_cb(b, on_pg_home, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *sw = s_pg_sw[i] = lv_switch_create(list);
+        lv_obj_set_size(sw, 64, 34);
+        lv_obj_set_pos(sw, w - 88, y + 3);
+        lv_obj_set_style_bg_color(sw, lv_color_hex(COL_BTN), 0);
+        lv_obj_set_style_bg_color(sw, lv_color_hex(COL_ON), LV_PART_INDICATOR | LV_STATE_CHECKED);
+        lv_obj_set_style_opa(sw, LV_OPA_50, LV_STATE_DISABLED);
+        lv_obj_add_event_cb(sw, on_pg_switch, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
+    }
+    pg_refresh();
+}
+
 static void on_show(void)
 {
     show();
@@ -239,6 +335,7 @@ static void on_show(void)
 
 static void on_hide(void)
 {
+    close_pages(NULL);
     if (s_timer) {
         lv_timer_delete(s_timer);
         s_timer = NULL;
@@ -247,7 +344,7 @@ static void on_hide(void)
 
 void page_settings_build(void)
 {
-    lv_obj_t *scr = pages_add(on_show, on_hide);
+    lv_obj_t *scr = pages_add("settings", "Settings", on_show, on_hide);
     label(scr, &lv_font_montserrat_20, COL_TEXT, 16, 12, "Settings");
 
     // Time zone list
@@ -305,6 +402,16 @@ void page_settings_build(void)
     s_fw_btn_lbl = lv_label_create(s_fw_btn);
     lv_obj_center(s_fw_btn_lbl);
     lv_obj_add_event_cb(s_fw_btn, on_fw_btn, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *pg = lv_button_create(scr);
+    lv_obj_set_size(pg, 150, 40);
+    lv_obj_set_pos(pg, 16, DISPLAY_H - 136);
+    lv_obj_set_style_bg_color(pg, lv_color_hex(COL_BTN), 0);
+    lv_obj_set_style_shadow_width(pg, 0, 0);
+    lv_obj_t *pgl = lv_label_create(pg);
+    lv_label_set_text(pgl, LV_SYMBOL_LIST "  Pages...");
+    lv_obj_center(pgl);
+    lv_obj_add_event_cb(pg, open_pages, LV_EVENT_CLICKED, NULL);
 
     s_restart = label(scr, &lv_font_montserrat_14, COL_DIM, 18, DISPLAY_H - 84, "");
     lv_obj_set_width(s_restart, UI_SX(340));

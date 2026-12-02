@@ -27,6 +27,7 @@
 #include "station.h"
 #include "timesrc.h"
 #include "ui.h"
+#include "wsjtx.h"
 
 static const char *TAG = "main";
 
@@ -57,6 +58,7 @@ void app_main(void)
 
     net_start();
     gps_start();
+    wsjtx_start();
     timesrc_start();   // after net_start: it turns SNTP on or off
     solar_start();
     psk_start();

@@ -116,7 +116,7 @@ static lv_obj_t *header(lv_obj_t *scr, int x, const char *t)
 void page_dxlist_build(void)
 {
     s_spots = heap_caps_malloc(MAX_ROWS * sizeof(dx_spot_t), MALLOC_CAP_SPIRAM);
-    lv_obj_t *scr = pages_add(on_show, on_hide);
+    lv_obj_t *scr = pages_add("dx", "DX spots", on_show, on_hide);
 
     lv_obj_t *t = lv_label_create(scr);
     lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0);

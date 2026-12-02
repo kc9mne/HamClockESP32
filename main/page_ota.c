@@ -247,7 +247,7 @@ void page_ota_build(void)
         nvs_close(h);
     }
 
-    lv_obj_t *scr = pages_add(on_show, on_hide);
+    lv_obj_t *scr = pages_add("ota", "Activations (POTA, SOTA...)", on_show, on_hide);
     lv_obj_t *t = lv_label_create(scr);
     lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0);
     lv_obj_set_style_text_color(t, lv_color_hex(COL_TEXT), 0);

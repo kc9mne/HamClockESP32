@@ -323,7 +323,7 @@ static void tap_area(int x, int y, int w, int h, const band_t *b)
 
 void page_bandplan_build(void)
 {
-    lv_obj_t *scr = s_scr = pages_add(NULL, close_popup_on_hide);
+    lv_obj_t *scr = s_scr = pages_add("bandplan", "Band plan", NULL, close_popup_on_hide);
     text(scr, &lv_font_montserrat_20, COL_TEXT, 16, 12, "US band plan");
     rect(scr, 220, 18, 14, 10, COL_CW);
     text(scr, &lv_font_montserrat_14, COL_DIM, 238, 14, "CW / data");

@@ -6,6 +6,7 @@
 #include "display.h"
 #include "pages.h"
 #include "swx.h"
+#include "ui.h"
 
 #define COL_TEXT 0xF2F5FA
 #define COL_DIM  0x8A96A8
@@ -104,7 +105,7 @@ static void redraw(void)
         lv_obj_set_style_bg_color(s_kp_bar[i], lv_color_hex(kp >= 5 ? COL_BAD : kp >= 4 ? COL_WARN : COL_GOOD), 0);
     }
     float kp = latest(s_d.kp, SWX_KP_N);
-    if (!isnan(kp)) lv_label_set_text_fmt(s_kp_val, "now %.1f", kp);
+    if (!isnan(kp)) ui_label_printf(s_kp_val, "now %.1f", kp);
 
     // SFI: auto-range around the data.
     float lo = 1e9f, hi = -1e9f;
@@ -116,7 +117,7 @@ static void redraw(void)
     if (hi > lo) lv_chart_set_range(s_sfi_chart, LV_CHART_AXIS_PRIMARY_Y, (int32_t)(lo - 10), (int32_t)(hi + 10));
     fill(s_sfi_chart, s_sfi_ser, s_d.sfi, SWX_SFI_N, 1, 0);
     float sfi = latest(s_d.sfi, SWX_SFI_N);
-    if (!isnan(sfi)) lv_label_set_text_fmt(s_sfi_val, "%.0f   range %.0f-%.0f", sfi, lo, hi);
+    if (!isnan(sfi)) ui_label_printf(s_sfi_val, "%.0f   range %.0f-%.0f", sfi, lo, hi);
 
     // X-ray: log10 flux, scaled so each flare class (A..X) is 100 units.
     fill(s_xray_chart, s_xray_ser, s_d.xray_log, SWX_XRAY_N, 100, 9);
@@ -127,13 +128,13 @@ static void redraw(void)
         if (c < 0) c = 0;
         if (c > 4) c = 4;
         float mant = powf(10, xr - (c - 8));
-        lv_label_set_text_fmt(s_xray_val, "%c%.1f", cls[c], mant);
+        ui_label_printf(s_xray_val, "%c%.1f", cls[c], mant);
         lv_obj_set_style_text_color(s_xray_val, lv_color_hex(c >= 4 ? COL_BAD : c == 3 ? COL_WARN : COL_GOOD), 0);
     }
 
     fill(s_wind_chart, s_wind_ser, s_d.wind, SWX_WIND_N, 1, 0);
     float w = latest(s_d.wind, SWX_WIND_N);
-    if (!isnan(w)) lv_label_set_text_fmt(s_wind_val, "%.0f km/s", w);
+    if (!isnan(w)) ui_label_printf(s_wind_val, "%.0f km/s", w);
 
     fill(s_bz_chart, s_bz_ser, s_d.bz, SWX_WIND_N, 10, 0);
     float bz = latest(s_d.bz, SWX_WIND_N);
@@ -179,7 +180,7 @@ static void on_hide(void)
 
 void page_spacewx_build(void)
 {
-    lv_obj_t *scr = pages_add(on_show, on_hide);
+    lv_obj_t *scr = pages_add("spacewx", "Space weather", on_show, on_hide);
     label(scr, &lv_font_montserrat_20, COL_TEXT, 16, 10, "Space weather");
     s_age = label(scr, &lv_font_montserrat_14, COL_DIM, 0, 14, "waiting for NOAA data...");
     lv_obj_align(s_age, LV_ALIGN_TOP_RIGHT, -16, 14);

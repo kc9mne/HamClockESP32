@@ -33,3 +33,8 @@ CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 # 5" RGB panel: if the frame-buffer DMA from PSRAM ever falls behind, the picture slips sideways
 # and stays wrapped. Restarting the transfer at every vertical blank limits that to one frame.
 CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
+
+# Run code and read-only data from PSRAM (copied there at boot), so flash writes (OTA updates,
+# saving settings) don't switch the cache off. With the cache off the panel's frame buffer in
+# PSRAM stalls: the 10.1" strobed teal through a whole update.
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y

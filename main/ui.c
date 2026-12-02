@@ -30,6 +30,7 @@
 #include "station.h"
 #include "sun.h"
 #include "timesrc.h"
+#include "wsjtx.h"
 
 static const char *TAG = "ui";
 
@@ -54,7 +55,7 @@ static uint16_t *s_map_px;
 static lv_image_dsc_t s_map_dsc;
 static lv_obj_t *s_map_img, *s_sun, *s_de, *s_de_label;
 static lv_obj_t *s_utc_title, *s_utc_time, *s_loc_title, *s_loc_time;
-static lv_obj_t *s_call, *s_grid_info, *s_status;
+static lv_obj_t *s_call, *s_grid_info, *s_status, *s_wsjtx_badge, *s_wsjtx_lbl;
 static lv_obj_t *s_wifi_icon, *s_time_icon;   // tap: Wi-Fi networks / switch NTP <-> GPS
 static lv_obj_t *s_info_sun, *s_info_moon, *s_info_iss;   // header info column
 static lv_obj_t *s_moon_icon;                              // shows the current phase
@@ -406,7 +407,7 @@ static void dxp_update(time_t now)
     if (s_dxp.call[0] && cty_lookup(s_dxp.call, &loc)) {
         lv_label_set_text_fmt(s_dxp_line[1], "%s  %s", grid, loc.entity->name);
     } else {
-        lv_label_set_text_fmt(s_dxp_line[1], "%.1f%c %.1f%c", fabs(s_dxp.lat), s_dxp.lat >= 0 ? 'N' : 'S',
+        ui_label_printf(s_dxp_line[1], "%.1f%c %.1f%c", fabs(s_dxp.lat), s_dxp.lat >= 0 ? 'N' : 'S',
                               fabs(s_dxp.lon), s_dxp.lon >= 0 ? 'E' : 'W');
     }
     double brg, d;
@@ -694,6 +695,22 @@ static void update_header(time_t now, bool valid)
     } else {
         lv_label_set_text(s_status, timesrc_clock_ok() ? "NTP" : "NTP: waiting");
     }
+
+    // WSJT-X badge: its mode while it's running, red while it transmits.
+    wsjtx_status_t w;
+    wsjtx_status(&w);
+    if (w.alive) {
+        lv_label_set_text(s_wsjtx_lbl, w.transmitting ? "TX" : w.mode[0] ? w.mode : "WSJT");
+        lv_obj_set_style_bg_color(s_wsjtx_badge, lv_color_hex(w.transmitting ? 0xC62828 : 0x2E7D32), 0);
+        lv_obj_remove_flag(s_wsjtx_badge, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_wsjtx_badge, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void open_wsjtx_page(lv_event_t *e)
+{
+    pages_show(page_wsjtx_screen());
 }
 
 static void build_strip(lv_obj_t *scr)
@@ -1721,6 +1738,16 @@ __attribute__((unused)) static void show_colour_test(void)
 
 const lv_image_dsc_t *ui_map_image(void) { return &s_map_dsc; }
 
+void ui_label_printf(lv_obj_t *label, const char *fmt, ...)
+{
+    char buf[160];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    lv_label_set_text(label, buf);
+}
+
 esp_err_t ui_start(void)
 {
     s_map_px = heap_caps_malloc(MAP_W * MAP_H * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
@@ -1806,6 +1833,19 @@ esp_err_t ui_start(void)
     lv_obj_set_style_bg_color(hit, lv_color_hex(0x203048), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(hit, LV_OPA_50, LV_STATE_PRESSED);
     lv_obj_add_event_cb(hit, open_editor, LV_EVENT_CLICKED, NULL);
+    // WSJT-X badge at the end of the grid line (on top of the editor's hit area).
+    s_wsjtx_badge = lv_obj_create(scr);
+    lv_obj_remove_style_all(s_wsjtx_badge);
+    lv_obj_set_size(s_wsjtx_badge, 54, 22);
+    lv_obj_set_pos(s_wsjtx_badge, DISPLAY_W - 60, HY(37));
+    lv_obj_set_style_radius(s_wsjtx_badge, 6, 0);
+    lv_obj_set_style_bg_opa(s_wsjtx_badge, LV_OPA_COVER, 0);
+    lv_obj_add_flag(s_wsjtx_badge, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(s_wsjtx_badge, open_wsjtx_page, LV_EVENT_CLICKED, NULL);
+    s_wsjtx_lbl = lv_label_create(s_wsjtx_badge);
+    lv_obj_set_style_text_font(s_wsjtx_lbl, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_wsjtx_lbl, lv_color_hex(COL_TEXT), 0);
+    lv_obj_center(s_wsjtx_lbl);
 
     s_map_img = lv_image_create(scr);
     lv_obj_set_pos(s_map_img, 0, MAP_Y);
@@ -1831,6 +1871,7 @@ esp_err_t ui_start(void)
     // Swipe left/right between the clock and the other pages.
     pages_init(scr);
     page_dxlist_build();
+    page_wsjtx_build();
     page_ota_build();
     page_sats_build();
     page_spacewx_build();
@@ -1838,6 +1879,7 @@ esp_err_t ui_start(void)
     page_beacons_build();
     page_contests_build();
     page_radar_build();
+    page_gps_build();
     page_settings_build();
     pages_finish();
 
