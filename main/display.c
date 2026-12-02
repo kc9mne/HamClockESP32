@@ -102,9 +102,9 @@ static esp_err_t add_display(void)
 #else
 // ---- 7" / 10.1": MIPI-DSI, EK79007 ----
 
-// Elecrow's examples for these boards swap bytes for this panel. If the start-up colour bars
-// come out wrong (red and blue garbled), flip this.
-#define DISPLAY_SWAP_BYTES 1
+// Elecrow's examples swap bytes for this panel, but on the 10.1" board that turns the dark-navy
+// background khaki: the panel takes RGB565 in LVGL's own byte order.
+#define DISPLAY_SWAP_BYTES 0
 
 #define TOUCH_GPIO_RST 40
 #define TOUCH_GPIO_INT 42
