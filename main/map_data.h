@@ -1,8 +1,15 @@
 #pragma once
 #include <stdint.h>
+#include "sdkconfig.h"
 
+// The map spans the panel's width at 2:1; the header takes what's left above it.
+#if CONFIG_SHACKCLOCK_BOARD_CROWPANEL_7_10
+#define MAP_W 1024
+#define MAP_H 512
+#else
 #define MAP_W 800
 #define MAP_H 400
+#endif
 
 enum { MAP_OCEAN = 0, MAP_LAND = 1, MAP_ICE = 2, MAP_COAST = 3, MAP_LAKE = 4 };
 

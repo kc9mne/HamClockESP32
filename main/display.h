@@ -5,12 +5,8 @@
 #include "lvgl.h"
 #include "sdkconfig.h"
 
-// The UI is laid out for 800x480 (DISPLAY_W x DISPLAY_H). On the 5" board that is the whole
-// panel; on the 7"/10.1" (1024x600) it is drawn centred, inside a border, until the layout
-// learns to use the extra room. PANEL_W x PANEL_H is the physical panel.
-#define DISPLAY_W 800
-#define DISPLAY_H 480
-
+// The UI fills the panel: 800x480 on the 5" board, 1024x600 on the 7"/10.1". Layouts were
+// drawn for 800x480; UI_SX()/UI_SY() spread a 5" position over a bigger panel (identity on the 5").
 #if CONFIG_SHACKCLOCK_BOARD_CROWPANEL_7_10
 #define PANEL_W 1024
 #define PANEL_H 600
@@ -20,10 +16,14 @@
 #define PANEL_H 480
 #define BOARD_NAME "CrowPanel Advanced 5\""
 #endif
+#define DISPLAY_W PANEL_W
+#define DISPLAY_H PANEL_H
+#define UI_SX(x) ((x) * DISPLAY_W / 800)
+#define UI_SY(y) ((y) * DISPLAY_H / 480)
 
-// Where the 800x480 UI starts on the panel.
-#define DISPLAY_X0 ((PANEL_W - DISPLAY_W) / 2)
-#define DISPLAY_Y0 ((PANEL_H - DISPLAY_H) / 2)
+// Where the UI starts on the panel (kept for code that converts touch points).
+#define DISPLAY_X0 0
+#define DISPLAY_Y0 0
 
 // Brings up the panel, touch and LVGL for the board this was built for. Call once at start-up.
 esp_err_t display_init(void);

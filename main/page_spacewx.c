@@ -24,10 +24,10 @@ static lv_obj_t *s_sfi_chart, *s_xray_chart, *s_wind_chart, *s_bz_chart;
 static lv_chart_series_t *s_sfi_ser, *s_xray_ser, *s_wind_ser, *s_bz_ser;
 static lv_obj_t *s_sfi_val, *s_xray_val, *s_wind_val, *s_bz_val, *s_age;
 
-#define KP_X 10
-#define KP_Y 40
-#define KP_W 385
-#define KP_H 190
+#define KP_X UI_SX(10)
+#define KP_Y UI_SY(40)
+#define KP_W UI_SX(385)
+#define KP_H UI_SY(190)
 #define KP_PLOT_Y (KP_Y + 24)
 #define KP_PLOT_H (KP_H - 34)
 
@@ -206,11 +206,11 @@ void page_spacewx_build(void)
     }
     label(s_kp_box, &lv_font_montserrat_14, COL_BAD, KP_W - 60, storm_y - 18, "storm");
 
-    lv_obj_t *b = box(scr, 405, KP_Y, 385, KP_H, "Solar flux  (30 days)", &s_sfi_val);
+    lv_obj_t *b = box(scr, UI_SX(405), KP_Y, UI_SX(385), KP_H, "Solar flux  (30 days)", &s_sfi_val);
     s_sfi_chart = chart(b, SWX_SFI_N, 60, 200, 4, &s_sfi_ser, COL_LINE);
 
     // X-ray: one division per flare class.
-    b = box(scr, 10, 245, 255, 195, "X-ray  (6 h)", &s_xray_val);
+    b = box(scr, UI_SX(10), UI_SY(245), UI_SX(255), UI_SY(195), "X-ray  (6 h)", &s_xray_val);
     s_xray_chart = chart(b, SWX_XRAY_N, 0, 600, 7, &s_xray_ser, 0xFFB547);
     static const char *cls[] = {"X", "M", "C", "B", "A"};
     lv_obj_update_layout(s_xray_chart);
@@ -218,13 +218,13 @@ void page_spacewx_build(void)
     for (int i = 0; i < 5; i++) {
         // Class letters sit inside the band they label (A = 1e-8..1e-7 etc.).
         int y = 24 + 2 + (ph - 4) * (i + 1) / 6 - (ph - 4) / 12 - 8;
-        label(b, &lv_font_montserrat_14, COL_DIM, 236, y, cls[i]);
+        label(b, &lv_font_montserrat_14, COL_DIM, UI_SX(255) - 19, y, cls[i]);
     }
 
-    b = box(scr, 272, 245, 255, 195, "Solar wind  (24 h)", &s_wind_val);
+    b = box(scr, UI_SX(272), UI_SY(245), UI_SX(255), UI_SY(195), "Solar wind  (24 h)", &s_wind_val);
     s_wind_chart = chart(b, SWX_WIND_N, 250, 850, 7, &s_wind_ser, COL_LINE);
 
     // Bz x10 so tenths of a nT still move the line; zero is the middle division.
-    b = box(scr, 534, 245, 256, 195, "Bz  (24 h)", &s_bz_val);
+    b = box(scr, UI_SX(534), UI_SY(245), DISPLAY_W - 10 - UI_SX(534), UI_SY(195), "Bz  (24 h)", &s_bz_val);
     s_bz_chart = chart(b, SWX_WIND_N, -200, 200, 5, &s_bz_ser, 0xE040FB);
 }

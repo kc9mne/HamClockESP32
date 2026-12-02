@@ -15,9 +15,9 @@
 #define COL_BTN  0x223047
 #define COL_ON   0x2E7DBA
 
-#define RX     372   // right column: captions
-#define CX     548   // right column: controls
-#define ROW(i) (50 + (i) * 56)
+#define RX     UI_SX(372)   // right column: captions
+#define CX     UI_SX(548)   // right column: controls
+#define ROW(i) (UI_SY(50) + (i) * UI_SY(56))
 
 static lv_obj_t *s_roller, *s_h24, *s_h12, *s_km, *s_mi, *s_bri, *s_bri_val, *s_dim, *s_dimb, *s_dimb_val, *s_info;
 static lv_obj_t *s_restart, *s_fw_status, *s_fw_btn, *s_fw_btn_lbl, *s_overlay, *s_overlay_lbl, *s_overlay_bar;
@@ -259,8 +259,8 @@ void page_settings_build(void)
     }
     s_roller = lv_roller_create(scr);
     lv_roller_set_options(s_roller, opts, LV_ROLLER_MODE_NORMAL);
-    lv_roller_set_visible_row_count(s_roller, 9);
-    lv_obj_set_width(s_roller, 320);
+    lv_roller_set_visible_row_count(s_roller, DISPLAY_H > 480 ? 12 : 9);
+    lv_obj_set_width(s_roller, UI_SX(320));
     lv_obj_set_pos(s_roller, 16, 72);
     lv_obj_set_style_text_font(s_roller, &lv_font_montserrat_20, 0);
     lv_obj_set_style_bg_color(s_roller, lv_color_hex(0x16213A), 0);
@@ -307,7 +307,7 @@ void page_settings_build(void)
     lv_obj_add_event_cb(s_fw_btn, on_fw_btn, LV_EVENT_CLICKED, NULL);
 
     s_restart = label(scr, &lv_font_montserrat_14, COL_DIM, 18, DISPLAY_H - 84, "");
-    lv_obj_set_width(s_restart, 340);
+    lv_obj_set_width(s_restart, UI_SX(340));
     lv_label_set_long_mode(s_restart, LV_LABEL_LONG_WRAP);
 
     s_info = label(scr, &lv_font_montserrat_14, COL_DIM, 18, DISPLAY_H - 44, "");

@@ -97,10 +97,10 @@ static const band_t s_60m = {
      {"Licence", "General and Extra"}}};
 
 #define BAR_X 150
-#define BAR_W 520
-#define ROW_H 33
-#define TOP   58
-#define BTN_X 684
+#define BAR_W (UI_SX(670) - BAR_X)
+#define ROW_H UI_SY(33)
+#define TOP   UI_SY(58)
+#define BTN_X UI_SX(684)
 
 static lv_obj_t *s_scr, *s_dim[NBANDS][4], *s_lic_btn[LIC_COUNT], *s_popup;
 static int s_lic = LIC_ALL;

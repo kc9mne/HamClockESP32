@@ -194,7 +194,7 @@ void page_sats_build(void)
     lv_table_set_column_count(s_table, NCOLS);
     lv_table_set_column_width(s_table, C_MAP, 70);
     lv_table_set_column_width(s_table, C_NAME, 230);
-    lv_table_set_column_width(s_table, C_PASS, 380);
+    lv_table_set_column_width(s_table, C_PASS, DISPLAY_W - 424);   // the rest of the width
     lv_table_set_column_width(s_table, C_TRACK, 96);
     lv_table_set_cell_value(s_table, 0, C_MAP, "Map");
     lv_table_set_cell_value(s_table, 0, C_NAME, "Satellite");

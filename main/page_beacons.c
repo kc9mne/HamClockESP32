@@ -42,10 +42,11 @@ static const struct { const char *name, *freq; uint8_t band; } s_freqs[5] = {
     {"12m", "24.930", PSK_BAND_12}, {"10m", "28.200", PSK_BAND_10},
 };
 
-#define MAP_X 384
-#define MAP_Y 64
-#define MAP_SW 400
-#define MAP_SH 200
+// The clock page's map at half size, against the right edge.
+#define MAP_SW (MAP_W / 2)
+#define MAP_SH (MAP_H / 2)
+#define MAP_X (DISPLAY_W - 16 - MAP_SW)
+#define MAP_Y UI_SY(64)
 
 static lv_obj_t *s_call[5], *s_info[5], *s_dots[18], *s_dot_lbl[5], *s_next, *s_map;
 static lv_timer_t *s_timer;
@@ -150,7 +151,7 @@ void page_beacons_build(void)
           "Call in CW, then four 1 s dashes at 100 W, 10 W, 1 W, 0.1 W. Every 3 minutes on each band.");
 
     for (int f = 0; f < 5; f++) {
-        int y = 72 + f * 70;
+        int y = UI_SY(72) + f * UI_SY(70);
         lv_obj_t *sw = lv_obj_create(scr);
         lv_obj_remove_style_all(sw);
         lv_obj_set_size(sw, 10, 10);
@@ -161,7 +162,7 @@ void page_beacons_build(void)
         char head[24];
         snprintf(head, sizeof(head), "%s   %s", s_freqs[f].name, s_freqs[f].freq);
         label(scr, &lv_font_montserrat_14, COL_DIM, 34, y, head);
-        s_call[f] = label(scr, &lv_font_montserrat_30, COL_TEXT, 150, y - 8, "");
+        s_call[f] = label(scr, &lv_font_montserrat_30, COL_TEXT, UI_SX(150), y - 8, "");
         s_info[f] = label(scr, &lv_font_montserrat_14, COL_TEXT, 34, y + 30, "");
     }
 

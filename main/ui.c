@@ -33,8 +33,14 @@
 
 static const char *TAG = "ui";
 
-#define HEADER_H   (DISPLAY_H - MAP_H)   // 80 px above the map
+#define HEADER_H   (DISPLAY_H - MAP_H)   // above the map: 80 px on the 5", 88 on the 1024x600 panels
 #define MAP_Y      HEADER_H
+#define HY(y)      ((y) * HEADER_H / 80)   // a 5" header y position, spread over this header
+#if DISPLAY_W > 800
+#define FONT_CLOCK lv_font_montserrat_48
+#else
+#define FONT_CLOCK lv_font_montserrat_40
+#endif
 #define CLOCK_VALID_AFTER 1700000000     // anything earlier means the clock hasn't been set yet
 #define SHOW_COLOUR_TEST  0              // 1 = red/green/blue bars for 4 s at start-up (colour order confirmed OK)
 
@@ -987,7 +993,7 @@ static void build_psk(lv_obj_t *scr)
     lv_obj_t *p = s_psk_panel = lv_obj_create(scr);
     lv_obj_remove_style_all(p);
     lv_obj_set_size(p, PSK_W, PSK_H);
-    lv_obj_set_pos(p, 470, DISPLAY_H - STRIP_H - PSK_H - 6);
+    lv_obj_set_pos(p, UI_SX(470), DISPLAY_H - STRIP_H - PSK_H - 6);
     lv_obj_set_style_bg_color(p, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_opa(p, LV_OPA_60, 0);
     lv_obj_set_style_radius(p, 6, 0);
@@ -1752,50 +1758,50 @@ esp_err_t ui_start(void)
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
 
     // Header: two clocks on the left, an info column, then the station (tap to edit).
-    s_utc_title = make_label(scr, &lv_font_montserrat_14, COL_UTC, 12, 6);
-    s_utc_time = make_label(scr, &lv_font_montserrat_40, COL_TEXT, 10, 26);
-    s_loc_title = make_label(scr, &lv_font_montserrat_14, COL_LOCAL, 228, 6);
-    s_loc_time = make_label(scr, &lv_font_montserrat_40, COL_TEXT, 226, 26);
+    s_utc_title = make_label(scr, &lv_font_montserrat_14, COL_UTC, UI_SX(12), HY(6));
+    s_utc_time = make_label(scr, &FONT_CLOCK, COL_TEXT, UI_SX(10), HY(26));
+    s_loc_title = make_label(scr, &lv_font_montserrat_14, COL_LOCAL, UI_SX(228), HY(6));
+    s_loc_time = make_label(scr, &FONT_CLOCK, COL_TEXT, UI_SX(226), HY(26));
     // Sun line: a yellow sun icon, then rise and set times.
     lv_obj_t *sun_icon = lv_image_create(scr);
     lv_image_set_src(sun_icon, &icon_sun);
-    lv_obj_set_pos(sun_icon, 446, 6);
+    lv_obj_set_pos(sun_icon, UI_SX(446), HY(6));
     lv_obj_set_style_image_recolor(sun_icon, lv_color_hex(0xFFD24A), 0);
     lv_obj_set_style_image_recolor_opa(sun_icon, LV_OPA_COVER, 0);
-    s_info_sun = make_label(scr, &lv_font_montserrat_14, COL_TEXT, 470, 8);
+    s_info_sun = make_label(scr, &lv_font_montserrat_14, COL_TEXT, UI_SX(446) + 24, HY(8));
     // Moon line: an icon drawn at the current phase, then illumination and phase name.
     s_moon_icon = lv_image_create(scr);
     lv_image_set_src(s_moon_icon, icon_moon_phases[ICON_MOON_PHASES / 2]);
-    lv_obj_set_pos(s_moon_icon, 446, 29);
+    lv_obj_set_pos(s_moon_icon, UI_SX(446), HY(29));
     lv_obj_set_style_image_recolor(s_moon_icon, lv_color_hex(0xEDE8D5), 0);
     lv_obj_set_style_image_recolor_opa(s_moon_icon, LV_OPA_COVER, 0);
-    s_info_moon = make_label(scr, &lv_font_montserrat_14, COL_TEXT, 470, 31);
-    s_info_iss = make_label(scr, &lv_font_montserrat_14, COL_TEXT, 446, 54);
+    s_info_moon = make_label(scr, &lv_font_montserrat_14, COL_TEXT, UI_SX(446) + 24, HY(31));
+    s_info_iss = make_label(scr, &lv_font_montserrat_14, COL_TEXT, UI_SX(446), HY(54));
     // The column ends where the station block starts; anything longer scrolls instead of
     // running into the status icons.
     lv_obj_t *info[] = {s_info_sun, s_info_moon, s_info_iss};
     for (int i = 0; i < 3; i++) {
-        lv_obj_set_width(info[i], i < 2 ? 154 : 178);
+        lv_obj_set_width(info[i], UI_SX(626) - UI_SX(446) - (i < 2 ? 24 : 0) - 2);
         lv_label_set_long_mode(info[i], LV_LABEL_LONG_SCROLL_CIRCULAR);
     }
-    s_call = make_label(scr, &lv_font_montserrat_30, COL_TEXT, 632, 4);
-    s_grid_info = make_label(scr, &lv_font_montserrat_14, COL_DIM, 634, 40);
+    s_call = make_label(scr, &lv_font_montserrat_30, COL_TEXT, UI_SX(626) + 6, HY(4));
+    s_grid_info = make_label(scr, &lv_font_montserrat_14, COL_DIM, UI_SX(626) + 8, HY(40));
     // Status row: Wi-Fi icon, time-source icon, short text. Each icon has its own tap target.
-    make_tap_target(scr, 626, 56, 30, 24, open_wifi_dialog);
-    make_tap_target(scr, 658, 56, 30, 24, on_time_icon);
-    s_wifi_icon = make_label(scr, &lv_font_montserrat_20, COL_WARN, 632, 57);
+    make_tap_target(scr, UI_SX(626), HY(56), 30, 24, open_wifi_dialog);
+    make_tap_target(scr, UI_SX(626) + 32, HY(56), 30, 24, on_time_icon);
+    s_wifi_icon = make_label(scr, &lv_font_montserrat_20, COL_WARN, UI_SX(626) + 6, HY(57));
     lv_label_set_text(s_wifi_icon, LV_SYMBOL_WIFI);
     s_time_icon = lv_image_create(scr);
     lv_image_set_src(s_time_icon, &icon_cloud);
-    lv_obj_set_pos(s_time_icon, 661, 58);
+    lv_obj_set_pos(s_time_icon, UI_SX(626) + 35, HY(58));
     lv_obj_set_style_image_recolor_opa(s_time_icon, LV_OPA_COVER, 0);
     lv_obj_remove_flag(s_time_icon, LV_OBJ_FLAG_CLICKABLE);
-    s_status = make_label(scr, &lv_font_montserrat_14, COL_DIM, 694, 61);
+    s_status = make_label(scr, &lv_font_montserrat_14, COL_DIM, UI_SX(626) + 68, HY(61));
     // Generous hit area: the callsign and grid both open the editor.
     lv_obj_t *hit = lv_obj_create(scr);
     lv_obj_remove_style_all(hit);
-    lv_obj_set_size(hit, DISPLAY_W - 626, 55);
-    lv_obj_set_pos(hit, 626, 0);
+    lv_obj_set_size(hit, DISPLAY_W - UI_SX(626), HY(55));
+    lv_obj_set_pos(hit, UI_SX(626), 0);
     lv_obj_add_flag(hit, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(hit, lv_color_hex(0x203048), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(hit, LV_OPA_50, LV_STATE_PRESSED);

@@ -67,11 +67,12 @@ static void poll(lv_timer_t *t)
             .data_size = len,
             .data = data,
         };
-        lv_gif_set_src(s_gif, &s_dsc);   // the widget decodes from these bytes, so keep them
-        // Resize for the new image's shape only after it's loaded: the stretch factor is worked
-        // out from the image's dimensions, so re-apply it too or it keeps the previous view's.
+        // Size the widget for the new image's shape first: LVGL works out the stretch factor when
+        // the source is set, from the widget's laid-out size, so resizing afterwards (or before
+        // the layout catches up) leaves the previous view's scale in place.
         fit(data);
-        lv_image_set_inner_align(s_gif, LV_IMAGE_ALIGN_STRETCH);
+        lv_obj_update_layout(s_gif);
+        lv_gif_set_src(s_gif, &s_dsc);   // the widget decodes from these bytes, so keep them
         if (s_shown) heap_caps_free(s_shown);
         s_shown = data;
         s_shown_at = at;
