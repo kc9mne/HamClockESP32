@@ -122,8 +122,8 @@ static void update(lv_timer_t *t)
     if (!g.data) {
         lv_label_set_text(s_val[L_FIX], "No data");
         lv_obj_set_style_text_color(s_val[L_FIX], lv_color_hex(COL_BAD), 0);
-        lv_label_set_text(s_note, "Nothing from the receiver: check the cable on the UART1 connector, the DIP switch "
-                                  "(set to 1), and that it sends NMEA at 9600 baud.");
+        lv_label_set_text(s_note, "Nothing from the receiver: check the cable on the UART1 connector (and on the 5\", the DIP "
+                                  "switch: set to 1), and that it sends NMEA at 9600 baud.");
     } else {
         const char *fix = !g.fix ? "No fix yet" : g.fix_type == 2 ? "2D fix" : g.fix_type == 3 || g.have_alt ? "3D fix" : "Fix";
         lv_label_set_text(s_val[L_FIX], fix);

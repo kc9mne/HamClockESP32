@@ -40,16 +40,16 @@ cloud/satellite icon to switch time source (NTP or GPS), and the PSK panel for i
 - Elecrow CrowPanel Advanced ESP32-P4 HMI display (ESP32-P4 rev 1.x, 32 MB PSRAM, 16 MB flash;
   Wi-Fi through the on-board ESP32-C6):
   - **5"** (800x480 RGB panel): the main, fully tested board.
-  - **7" and 10.1"** (1024x600 MIPI-DSI panel, EK79007): one shared firmware, new and not yet
-    tested on hardware. For now the clock uses an 800x480 area in the middle of the screen.
+  - **7" and 10.1"** (1024x600 MIPI-DSI panel, EK79007): one shared firmware with a full-screen
+    layout, tested on the 10.1". The 7" uses the same pins in Elecrow's examples but hasn't been tried.
 - Optional: a serial NMEA GPS module (e.g. u-blox NEO-6M/M8N or ATGM336H) on the **UART1**
   connector: board RX = IO48 to GPS TX, board TX = IO47 to GPS RX, 3.3 V, GND, 9600 baud.
-  Set the DIP switch beside it to **1 (UART1)**. In GPS mode the clock and grid square come from
+  On the 5", set the DIP switch beside it to **1 (UART1)**; the 10.1" has no such switch. In GPS mode the clock and grid square come from
   the receiver, so the clock works without internet.
 
 ## Installing on a new board
 
-No tools needed: open **https://kc9mne.github.io/HamClockESP32/** in Chrome or Edge on a computer,
+No tools needed: open **https://kc9mne.github.io/HamClockESP32/** in Chrome, Edge or Firefox 151+ on a computer,
 plug the board's UART USB-C port in, click the **Install** button for your screen size and pick the serial port (USB-SERIAL CH340;
 Windows and macOS may need the CH340 driver). Say yes to erasing for a new board. After it
 restarts, tap the Wi-Fi icon to join your network, tap the callsign to set yours and your grid,
@@ -129,6 +129,11 @@ NOAA SWPC (space weather), hamqsl.com / N0NBH (band conditions), PSKReporter MQT
 (mqtt.pskreporter.info), DX cluster nodes (dxc.ve7cc.net and fallbacks), api.pota.app, Spothole (spothole.app: POTA/SOTA/WWFF/IOTA/WWBOTA spots and alerts), AMSAT
 (satellite elements, every 12 hours), WA7BNM contest calendar, NWS radar
 (radar.weather.gov). Please be kind to these free services.
+
+## Credits
+
+ShackClock is by **KC9MNE** 🐯 and **KO7TER** 🦦. Their tiger and otter appear on the Settings page
+(drawn by `tools/gen_icons.py`).
 
 ## License
 

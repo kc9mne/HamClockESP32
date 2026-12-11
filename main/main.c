@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <time.h>
 
+#include "battery.h"
 #include "config.h"
 #include "display.h"
 #include "dx.h"
@@ -55,6 +56,7 @@ void app_main(void)
     ESP_ERROR_CHECK(ui_start());
     if (display_set_backlight(settings_brightness()) != ESP_OK) ESP_LOGW(TAG, "backlight not set");
     health_start();
+    battery_start();
 
     net_start();
     gps_start();

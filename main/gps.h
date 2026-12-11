@@ -3,9 +3,9 @@
 #include <stdint.h>
 #include <time.h>
 
-// Serial NMEA GPS on the board's UART1 connector (HY2.0-4P: board RX = IO48, TX = IO47; set the
-// DIP switch to "1"/UART1). Works with any receiver that sends standard RMC/GGA sentences, e.g.
-// u-blox NEO-6M/7M/M8N or ATGM336H modules, at GPS_BAUD.
+// Serial NMEA GPS on the board's UART1 connector (HY2.0-4P: board RX = IO48, TX = IO47; on the
+// 5" set the DIP switch to "1"/UART1, the 10.1" has no switch). Works with any receiver that sends
+// standard RMC/GGA sentences, e.g. u-blox NEO-6M/7M/M8N or ATGM336H modules, at GPS_BAUD.
 
 #define GPS_UART_RX_PIN 48
 #define GPS_UART_TX_PIN 47

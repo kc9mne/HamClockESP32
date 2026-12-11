@@ -5,6 +5,8 @@
 extern const lv_image_dsc_t icon_cloud;       // time from NTP
 extern const lv_image_dsc_t icon_satellite;   // time from GPS
 extern const lv_image_dsc_t icon_sun;         // sunrise / sunset line
+extern const lv_image_dsc_t icon_tiger;       // credits: KC9MNE
+extern const lv_image_dsc_t icon_otter;       // credits: KO7TER
 
 // Moon phases: index = round(age / synodic month * ICON_MOON_PHASES) % ICON_MOON_PHASES,
 // 0 = new, 8 = full, waxing lit on the right.

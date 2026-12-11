@@ -31,6 +31,7 @@
 #include "sun.h"
 #include "timesrc.h"
 #include "wsjtx.h"
+#include "battery.h"
 
 static const char *TAG = "ui";
 
@@ -55,7 +56,7 @@ static uint16_t *s_map_px;
 static lv_image_dsc_t s_map_dsc;
 static lv_obj_t *s_map_img, *s_sun, *s_de, *s_de_label;
 static lv_obj_t *s_utc_title, *s_utc_time, *s_loc_title, *s_loc_time;
-static lv_obj_t *s_call, *s_grid_info, *s_status, *s_wsjtx_badge, *s_wsjtx_lbl;
+static lv_obj_t *s_call, *s_grid_info, *s_status, *s_wsjtx_badge, *s_wsjtx_lbl, *s_batt;
 static lv_obj_t *s_wifi_icon, *s_time_icon;   // tap: Wi-Fi networks / switch NTP <-> GPS
 static lv_obj_t *s_info_sun, *s_info_moon, *s_info_iss;   // header info column
 static lv_obj_t *s_moon_icon;                              // shows the current phase
@@ -694,6 +695,23 @@ static void update_header(time_t now, bool valid)
         else lv_label_set_text_fmt(s_status, "GPS: %d sats", g.sats);
     } else {
         lv_label_set_text(s_status, timesrc_clock_ok() ? "NTP" : "NTP: waiting");
+    }
+
+    // Battery: icon (and % on the wider panels) at the top right, only with a cell connected.
+    battery_t b = battery_get();
+    if (b.present) {
+        const char *sym = b.charging ? LV_SYMBOL_CHARGE : b.full ? LV_SYMBOL_BATTERY_FULL : b.percent >= 85 ? LV_SYMBOL_BATTERY_FULL : b.percent >= 60 ? LV_SYMBOL_BATTERY_3
+                        : b.percent >= 35 ? LV_SYMBOL_BATTERY_2 : b.percent >= 12 ? LV_SYMBOL_BATTERY_1 : LV_SYMBOL_BATTERY_EMPTY;
+        uint32_t c = b.charging ? COL_UTC : b.full || b.percent >= 35 ? COL_GOOD : b.percent >= 15 ? COL_WARN : COL_BAD;
+#if DISPLAY_W > 800
+        lv_label_set_text_fmt(s_batt, "%s %d%%", sym, b.percent);
+#else
+        lv_label_set_text(s_batt, sym);
+#endif
+        lv_obj_set_style_text_color(s_batt, lv_color_hex(c), 0);
+        lv_obj_remove_flag(s_batt, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_batt, LV_OBJ_FLAG_HIDDEN);
     }
 
     // WSJT-X badge: its mode while it's running, red while it transmits.
@@ -1439,9 +1457,13 @@ static void wifi_status_text(void)
     case NET_CONNECTED:
         lv_label_set_text_fmt(s_wifi_status, "Connected to %s\n%s   %d dBm", net_ssid(), net_ip(), net_rssi());
         break;
-    case NET_CONNECTING:
-        lv_label_set_text_fmt(s_wifi_status, "Connecting to %s...", net_ssid());
+    case NET_CONNECTING: {
+        int code;
+        const char *why = net_last_error(&code);
+        if (why[0]) lv_label_set_text_fmt(s_wifi_status, "Connecting to %s...\nLast try: %s (code %d)", net_ssid(), why, code);
+        else lv_label_set_text_fmt(s_wifi_status, "Connecting to %s...", net_ssid());
         break;
+    }
     default:
         lv_label_set_text(s_wifi_status, "No network chosen yet");
     }
@@ -1601,14 +1623,16 @@ static void open_wifi_dialog(lv_event_t *e)
 
     lv_label_set_text(make_label(p, &lv_font_montserrat_20, COL_TEXT, 16, 12), LV_SYMBOL_WIFI "  Wi-Fi");
     s_wifi_status = make_label(p, &lv_font_montserrat_14, COL_DIM, 16, 40);
+    lv_obj_set_width(s_wifi_status, 488);
+    lv_label_set_long_mode(s_wifi_status, LV_LABEL_LONG_WRAP);   // room for a failure reason
     wifi_status_text();
 
     dialog_button(p, LV_SYMBOL_REFRESH " Scan", 280, 10, 110, start_wifi_scan);
     dialog_button(p, LV_SYMBOL_CLOSE " Close", 400, 10, 104, close_wifi_dialog);
 
     s_wifi_list = lv_list_create(p);
-    lv_obj_set_size(s_wifi_list, 488, 320);
-    lv_obj_set_pos(s_wifi_list, 16, 86);
+    lv_obj_set_size(s_wifi_list, 488, 290);
+    lv_obj_set_pos(s_wifi_list, 16, 116);
     lv_obj_set_style_bg_color(s_wifi_list, lv_color_hex(0x0F182B), 0);
     start_wifi_scan(NULL);
     s_wifi_timer = lv_timer_create(wifi_poll, 300, NULL);
@@ -1833,6 +1857,10 @@ esp_err_t ui_start(void)
     lv_obj_set_style_bg_color(hit, lv_color_hex(0x203048), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(hit, LV_OPA_50, LV_STATE_PRESSED);
     lv_obj_add_event_cb(hit, open_editor, LV_EVENT_CLICKED, NULL);
+    // Battery gauge in the top-right corner, right-aligned so it grows leftward.
+    s_batt = make_label(scr, &lv_font_montserrat_14, COL_GOOD, 0, 0);
+    lv_obj_align(s_batt, LV_ALIGN_TOP_RIGHT, -8, HY(6));
+    lv_obj_add_flag(s_batt, LV_OBJ_FLAG_HIDDEN);
     // WSJT-X badge at the end of the grid line (on top of the editor's hit area).
     s_wsjtx_badge = lv_obj_create(scr);
     lv_obj_remove_style_all(s_wsjtx_badge);

@@ -13,6 +13,9 @@ typedef enum {
 void net_start(void);
 
 net_state_t net_state(void);
+// Why the last connection attempt failed, in words ("" if it hasn't, or once connected), and
+// the Wi-Fi reason code.
+const char *net_last_error(int *code);
 const char *net_ip(void);      // "" until connected
 const char *net_ssid(void);    // network in use or being tried, "" if none
 int net_rssi(void);            // dBm of the current connection, 0 if not connected

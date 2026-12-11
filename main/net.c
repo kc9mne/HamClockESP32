@@ -26,6 +26,7 @@ static const char *TAG = "net";
 static volatile net_state_t s_state = NET_NO_CONFIG;
 static volatile bool s_synced, s_sntp_on = true, s_sntp_started;
 static char s_ip[16], s_ssid[33], s_pass[65];
+static volatile int s_last_reason;   // why the last attempt failed (WIFI_REASON_*), 0 once connected
 
 // A network picked on the screen is only saved once it connects; if it hasn't within
 // SWITCH_TIMEOUT_S we go back to the one that was working.
@@ -51,6 +52,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_ip[0] = '\0';
         if (s_ssid[0]) {
             ESP_LOGW(TAG, "disconnected from %s (reason %d), retrying", s_ssid, d->reason);
+            s_last_reason = d->reason;
             s_state = NET_CONNECTING;
             if (!s_scanning) esp_wifi_connect();   // a scan blocks connecting; retry once it ends
         }
@@ -80,6 +82,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         ESP_LOGI(TAG, "scan found %d networks", count);
         if (s_ssid[0] && s_state != NET_CONNECTED) esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        s_last_reason = 0;
         ip_event_got_ip_t *e = data;
         snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&e->ip_info.ip));
         ESP_LOGI(TAG, "connected to %s, IP %s", s_ssid, s_ip);
@@ -127,6 +130,9 @@ static void apply_config(const char *ssid, const char *password)
         .sta = {
             .threshold.authmode = password[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN,
             .pmf_cfg = {.capable = true, .required = false},
+            // WPA3: both ways of deriving the password element, so routers that insist on
+            // hash-to-element (common on Wi-Fi 6 routers in WPA3 modes) are accepted too.
+            .sae_pwe_h2e = WPA3_SAE_PWE_BOTH,
         },
     };
     strlcpy((char *)cfg.sta.ssid, ssid, sizeof(cfg.sta.ssid));
@@ -199,6 +205,45 @@ void net_start(void)
 }
 
 net_state_t net_state(void) { return s_state; }
+
+const char *net_last_error(int *code)
+{
+    int r = s_last_reason;
+    if (code) *code = r;
+    switch (r) {
+    case 0: return "";
+    case WIFI_REASON_NO_AP_FOUND:
+        return "network not found: check the name, and that it has a 2.4 GHz band (the clock can't use 5 GHz)";
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_AUTH_EXPIRE:
+        return "the router refused the login: wrong password, or a WPA3 setting the clock can't use";
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_MIC_FAILURE:
+        return "wrong password (the security handshake failed)";
+    case WIFI_REASON_ASSOC_FAIL:
+    case WIFI_REASON_ASSOC_TOOMANY:
+    case WIFI_REASON_NOT_AUTHORIZED_THIS_LOCATION:
+        return "the router refused the clock: access control / MAC filter, or too many devices";
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
+    case WIFI_REASON_GROUP_CIPHER_INVALID:
+    case WIFI_REASON_PAIRWISE_CIPHER_INVALID:
+    case WIFI_REASON_AKMP_INVALID:
+    case WIFI_REASON_CIPHER_SUITE_REJECTED:
+    case WIFI_REASON_BAD_CIPHER_OR_AKM:
+        return "security mode not supported: set the router to WPA2-PSK (AES) or WPA2/WPA3";
+    case WIFI_REASON_802_1X_AUTH_FAILED:
+        return "enterprise (802.1X) networks aren't supported";
+    case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD:
+    case WIFI_REASON_BEACON_TIMEOUT:
+        return "signal too weak";
+    case WIFI_REASON_SA_QUERY_TIMEOUT:
+        return "router's protected management frames (PMF) check failed";
+    default:
+        return "connection failed";
+    }
+}
 const char *net_ip(void) { return s_ip; }
 const char *net_ssid(void) { return s_ssid; }
 bool net_time_synced(void) { return s_sntp_on && s_synced; }

@@ -3,9 +3,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "battery.h"
 #include "display.h"
 #include "fwupdate.h"
 #include "health.h"
+#include "icons.h"
 #include "net.h"
 #include "pages.h"
 #include "settings.h"
@@ -94,8 +96,11 @@ static void fw_show(void)
 static void info(lv_timer_t *t)
 {
     const char *ip = net_ip();
-    lv_label_set_text_fmt(s_info, "Callsign and grid: tap them on the clock page.      %s%s",
-                          ip[0] ? "IP " : "Wi-Fi not connected", ip);
+    char bat[48] = "";
+    battery_t b = battery_get();
+    if (b.present) snprintf(bat, sizeof(bat), "      Battery %d.%02d V, %d%% (state %u)", b.mv / 1000, b.mv % 1000 / 10, b.percent, b.state);
+    lv_label_set_text_fmt(s_info, "Callsign and grid: tap them on the clock page.      %s%s%s",
+                          ip[0] ? "IP " : "Wi-Fi not connected", ip, bat);
     fw_show();
 
     char why[96], when[40] = "";
@@ -412,6 +417,34 @@ void page_settings_build(void)
     lv_label_set_text(pgl, LV_SYMBOL_LIST "  Pages...");
     lv_obj_center(pgl);
     lv_obj_add_event_cb(pg, open_pages, LV_EVENT_CLICKED, NULL);
+
+    // Credits: ShackClock by KC9MNE (tiger) and KO7TER (otter).
+    lv_obj_t *cr = lv_obj_create(scr);
+    lv_obj_remove_style_all(cr);
+    lv_obj_set_size(cr, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_pos(cr, RX, DISPLAY_H - 74);   // under the firmware status, above the info line
+    lv_obj_set_flex_flow(cr, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(cr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(cr, 6, 0);
+    lv_obj_remove_flag(cr, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_text_font(cr, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(cr, lv_color_hex(COL_DIM), 0);
+    lv_label_set_text(lv_label_create(cr), "ShackClock by");
+    static const struct { const lv_image_dsc_t *icon; uint32_t colour; const char *call; } who[] = {
+        {&icon_tiger, 0xFF9A2E, "KC9MNE"},
+        {&icon_otter, 0xC08850, "KO7TER"},
+    };
+    for (int i = 0; i < 2; i++) {
+        if (i) lv_label_set_text(lv_label_create(cr), " & ");
+        lv_obj_t *im = lv_image_create(cr);
+        lv_image_set_src(im, who[i].icon);
+        lv_obj_set_style_image_recolor(im, lv_color_hex(who[i].colour), 0);
+        lv_obj_set_style_image_recolor_opa(im, LV_OPA_COVER, 0);
+        lv_obj_t *l = lv_label_create(cr);
+        lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(who[i].colour), 0);
+        lv_label_set_text(l, who[i].call);
+    }
 
     s_restart = label(scr, &lv_font_montserrat_14, COL_DIM, 18, DISPLAY_H - 84, "");
     lv_obj_set_width(s_restart, UI_SX(340));

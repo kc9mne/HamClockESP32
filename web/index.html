@@ -62,17 +62,17 @@
       <esp-web-install-button manifest="manifest.json">
         <button slot="activate">Install 5&Prime;</button>
         <span slot="unsupported" class="warn">This browser can't talk to USB devices.
-          Use Chrome or Edge on a Windows, Mac or Linux computer.</span>
+          Use Chrome, Edge or Firefox 151+ on a Windows, Mac or Linux computer.</span>
         <span slot="not-allowed" class="warn">Open this page over https to install.</span>
       </esp-web-install-button>
     </div>
     <div class="install">
       <h3>7&Prime; or 10.1&Prime;</h3>
-      <p>1024&times;600 <span class="new">new &middot; first test builds</span></p>
+      <p>1024&times;600 (tested on the 10.1&Prime;)</p>
       <esp-web-install-button manifest="manifest-1024x600.json">
         <button slot="activate">Install 7&Prime; / 10.1&Prime;</button>
         <span slot="unsupported" class="warn">This browser can't talk to USB devices.
-          Use Chrome or Edge on a Windows, Mac or Linux computer.</span>
+          Use Chrome, Edge or Firefox 151+ on a Windows, Mac or Linux computer.</span>
         <span slot="not-allowed" class="warn">Open this page over https to install.</span>
       </esp-web-install-button>
     </div>
@@ -80,7 +80,8 @@
 
   <h2>Before you start</h2>
   <ul>
-    <li>Use <b>Chrome or Edge</b> on a computer. Phones, Safari and Firefox can't do this.</li>
+    <li>Use <b>Chrome</b>, <b>Edge</b> or <b>Firefox 151 or later</b> on a computer. Phones, Safari and
+      older Firefox can't do this. (Chrome and Edge are the most tested; if Firefox stalls, try one of them.)</li>
     <li>Connect the board's <b>UART</b> USB-C port (one of its two USB-C ports). If no port shows up,
       try the other one, and use a cable that carries data, not just power.</li>
     <li>The port appears as <b>USB-SERIAL CH340</b>. Windows and macOS may need the
@@ -105,6 +106,7 @@
     checks the chip and won't offer the firmware for anything else.</p>
 
   <footer>
+    ShackClock by KC9MNE &#x1F42F; and KO7TER &#x1F9A6;.
     Source, instructions and licence (MIT) on
     <a href="https://github.com/kc9mne/HamClockESP32">GitHub</a>.
     The installer uses <a href="https://github.com/Jason2866/esp-web-tools">ESP Web Tools</a>.
