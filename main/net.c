@@ -28,9 +28,28 @@ static volatile bool s_synced, s_sntp_on = true, s_sntp_started;
 static char s_ip[16], s_ssid[33], s_pass[65];
 static volatile int s_last_reason;   // why the last attempt failed (WIFI_REASON_*), 0 once connected
 
+// Some Wi-Fi 6 routers don't get on with the C6's 802.11ax. After FAILS_BEFORE_SWITCH failed
+// attempts that aren't a wrong password or a missing network, try b/g/n only, and keep
+// alternating until one works.
+#define FAILS_BEFORE_SWITCH 4
+static int s_fails;
+static volatile bool s_no_ax;
+
+static void set_wifi6(bool on)
+{
+    if (s_no_ax == !on) return;
+    s_no_ax = !on;
+    uint8_t proto = WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N | (on ? WIFI_PROTOCOL_11AX : 0);
+    esp_err_t err = esp_wifi_set_protocol(WIFI_IF_STA, proto);
+    ESP_LOGW(TAG, "%s Wi-Fi 6 (802.11ax)%s", on ? "trying again with" : "trying without", err == ESP_OK ? "" : " (couldn't change it)");
+}
+
 // A network picked on the screen is only saved once it connects; if it hasn't within
 // SWITCH_TIMEOUT_S we go back to the one that was working.
-#define SWITCH_TIMEOUT_S 25
+#define SWITCH_TIMEOUT_S 60   // room for several attempts, and the Wi-Fi 6 fallback below
+// Why the last switch to a new network failed, kept after going back (which clears s_last_reason).
+static char s_fail_ssid[33];
+static int s_fail_reason;
 static volatile bool s_pending;
 // Connected from secrets.h with nothing saved yet: save it on connecting, so firmware built
 // without secrets.h (e.g. a GitHub release installed over the air) keeps the network.
@@ -53,6 +72,12 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (s_ssid[0]) {
             ESP_LOGW(TAG, "disconnected from %s (reason %d), retrying", s_ssid, d->reason);
             s_last_reason = d->reason;
+            bool password_or_missing = d->reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || d->reason == WIFI_REASON_HANDSHAKE_TIMEOUT ||
+                                       d->reason == WIFI_REASON_MIC_FAILURE || d->reason == WIFI_REASON_NO_AP_FOUND;
+            if (!password_or_missing && ++s_fails >= FAILS_BEFORE_SWITCH) {
+                s_fails = 0;
+                set_wifi6(s_no_ax);   // flip it
+            }
             s_state = NET_CONNECTING;
             if (!s_scanning) esp_wifi_connect();   // a scan blocks connecting; retry once it ends
         }
@@ -83,6 +108,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (s_ssid[0] && s_state != NET_CONNECTED) esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         s_last_reason = 0;
+        s_fails = 0;
         ip_event_got_ip_t *e = data;
         snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&e->ip_info.ip));
         ESP_LOGI(TAG, "connected to %s, IP %s", s_ssid, s_ip);
@@ -133,6 +159,10 @@ static void apply_config(const char *ssid, const char *password)
             // WPA3: both ways of deriving the password element, so routers that insist on
             // hash-to-element (common on Wi-Fi 6 routers in WPA3 modes) are accepted too.
             .sae_pwe_h2e = WPA3_SAE_PWE_BOTH,
+            // Look on every channel and join the strongest access point with this name, not the
+            // first one heard (routers with extenders or mesh units share one name).
+            .scan_method = WIFI_ALL_CHANNEL_SCAN,
+            .sort_method = WIFI_CONNECT_AP_BY_SIGNAL,
         },
     };
     strlcpy((char *)cfg.sta.ssid, ssid, sizeof(cfg.sta.ssid));
@@ -150,7 +180,11 @@ static void on_switch_timeout(void *arg)
         ESP_LOGW(TAG, "couldn't connect to %s (no previous network to go back to)", s_ssid);
         return;
     }
-    ESP_LOGW(TAG, "couldn't connect to %s; going back to %s", s_ssid, s_prev_ssid);
+    strlcpy(s_fail_ssid, s_ssid, sizeof(s_fail_ssid));
+    s_fail_reason = s_last_reason;
+    ESP_LOGW(TAG, "couldn't connect to %s (reason %d); going back to %s", s_ssid, s_fail_reason, s_prev_ssid);
+    s_fails = 0;
+    set_wifi6(true);   // the previous network worked with it
     esp_wifi_disconnect();
     apply_config(s_prev_ssid, s_prev_pass);
     esp_wifi_connect();
@@ -206,10 +240,10 @@ void net_start(void)
 
 net_state_t net_state(void) { return s_state; }
 
-const char *net_last_error(int *code)
+bool net_wifi6_off(void) { return s_no_ax; }
+
+static const char *reason_text(int r)
 {
-    int r = s_last_reason;
-    if (code) *code = r;
     switch (r) {
     case 0: return "";
     case WIFI_REASON_NO_AP_FOUND:
@@ -243,6 +277,21 @@ const char *net_last_error(int *code)
     default:
         return "connection failed";
     }
+}
+
+const char *net_last_error(int *code)
+{
+    int r = s_last_reason;
+    if (code) *code = r;
+    return reason_text(r);
+}
+
+const char *net_switch_failure(char *ssid, size_t n, int *code)
+{
+    if (!s_fail_ssid[0]) return NULL;
+    strlcpy(ssid, s_fail_ssid, n);
+    if (code) *code = s_fail_reason;
+    return s_fail_reason ? reason_text(s_fail_reason) : "no answer from the network in time";
 }
 const char *net_ip(void) { return s_ip; }
 const char *net_ssid(void) { return s_ssid; }
@@ -311,6 +360,9 @@ void net_connect(const char *ssid, const char *password)
         strlcpy(s_prev_pass, s_pass, sizeof(s_prev_pass));
     }
     ESP_LOGI(TAG, "trying %s (kept only if it connects within %d s)", ssid, SWITCH_TIMEOUT_S);
+    s_fail_ssid[0] = '\0';
+    s_fails = 0;
+    set_wifi6(true);   // start each new network with Wi-Fi 6 on
     s_pending = true;
     esp_wifi_disconnect();
     s_ip[0] = '\0';

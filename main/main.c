@@ -68,7 +68,7 @@ void app_main(void)
     dx_start();
     pota_start();
     ota_start();
-    radar_start();
+    // radar_start();   // radar page left out for now: see ui.c
     swx_start();
     contests_start();
     fwupdate_start();

@@ -29,16 +29,29 @@ static uint8_t *s_shown;          // GIF bytes the widget is currently playing
 static time_t s_shown_at;
 static radar_view_t s_shown_view = RADAR_VIEWS;
 
-// Sizes the widget to the GIF's own aspect ratio (regional/local ~600x560, national 600x392).
+// Sizes the widget for the GIF (regional/local ~600x560, national 600x392). If it fits the
+// screen it's shown at its own size: stretching means LVGL rescales every animation frame in
+// software, which on the 1024x600 panel (code and frame buffer both in PSRAM) can't keep up, so
+// the display task never idles and the panel misses refreshes (teal flashes). Only an image
+// too big for the screen (the 560-high views on the 5") is scaled down.
 static void fit(const uint8_t *gif)
 {
     int w = gif[6] | gif[7] << 8, h = gif[8] | gif[9] << 8;
     if (w <= 0 || h <= 0) return;
-    int dw = AREA_W, dh = AREA_W * h / w;
-    if (dh > AREA_H) {
-        dh = AREA_H;
-        dw = AREA_H * w / h;
+    int dw = w, dh = h;
+    bool scale = w > AREA_W || h > AREA_H;
+    if (scale) {
+        dw = AREA_W;
+        dh = AREA_W * h / w;
+        if (dh > AREA_H) {
+            dh = AREA_H;
+            dw = AREA_H * w / h;
+        }
     }
+    lv_image_set_inner_align(s_gif, scale ? LV_IMAGE_ALIGN_STRETCH : LV_IMAGE_ALIGN_CENTER);
+    // LVGL only sets the scale for STRETCH; switching back to CENTER keeps the old stretch
+    // factor (still a software transform every frame), so put it back to 1:1.
+    if (!scale) lv_image_set_scale(s_gif, LV_SCALE_NONE);
     lv_obj_set_size(s_gif, dw, dh);
     lv_obj_set_pos(s_gif, AREA_X + (AREA_W - dw) / 2, (AREA_H - dh) / 2);
 }

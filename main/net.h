@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 typedef enum {
@@ -16,6 +17,11 @@ net_state_t net_state(void);
 // Why the last connection attempt failed, in words ("" if it hasn't, or once connected), and
 // the Wi-Fi reason code.
 const char *net_last_error(int *code);
+// True while it's connecting without Wi-Fi 6 (after repeated failures with it).
+bool net_wifi6_off(void);
+// After a new network failed and the clock went back to the previous one: why (NULL if that
+// hasn't happened since the last attempt), with the network's name and the reason code.
+const char *net_switch_failure(char *ssid, size_t n, int *code);
 const char *net_ip(void);      // "" until connected
 const char *net_ssid(void);    // network in use or being tried, "" if none
 int net_rssi(void);            // dBm of the current connection, 0 if not connected

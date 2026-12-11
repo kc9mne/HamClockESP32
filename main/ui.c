@@ -1454,13 +1454,23 @@ static void wifi_status_text(void)
 {
     if (!s_wifi_status || s_wifi_confirm) return;
     switch (net_state()) {
-    case NET_CONNECTED:
-        lv_label_set_text_fmt(s_wifi_status, "Connected to %s\n%s   %d dBm", net_ssid(), net_ip(), net_rssi());
+    case NET_CONNECTED: {
+        char failed[33];
+        int code;
+        const char *why = net_switch_failure(failed, sizeof(failed), &code);
+        if (why) {
+            lv_label_set_text_fmt(s_wifi_status, "Couldn't join %s: %s (code %d).\nBack on %s   %s   %d dBm", failed, why, code,
+                                  net_ssid(), net_ip(), net_rssi());
+        } else {
+            lv_label_set_text_fmt(s_wifi_status, "Connected to %s\n%s   %d dBm", net_ssid(), net_ip(), net_rssi());
+        }
         break;
+    }
     case NET_CONNECTING: {
         int code;
         const char *why = net_last_error(&code);
-        if (why[0]) lv_label_set_text_fmt(s_wifi_status, "Connecting to %s...\nLast try: %s (code %d)", net_ssid(), why, code);
+        if (why[0]) lv_label_set_text_fmt(s_wifi_status, "Connecting to %s%s...\nLast try: %s (code %d)", net_ssid(),
+                                          net_wifi6_off() ? " without Wi-Fi 6" : "", why, code);
         else lv_label_set_text_fmt(s_wifi_status, "Connecting to %s...", net_ssid());
         break;
     }
@@ -1552,9 +1562,8 @@ static void show_wifi_confirm(void)
 static void on_wifi_pick(lv_event_t *e)
 {
     net_ap_t *ap = lv_event_get_user_data(e);
-    if (!strcmp(ap->ssid, net_ssid()) && net_state() == NET_CONNECTED) {
-        return;   // already on it
-    }
+    // The connected network can be picked too, to type its password again (e.g. after it was
+    // changed); if that fails the clock goes back to the saved one.
     strlcpy(s_wifi_pick, ap->ssid, sizeof(s_wifi_pick));
     s_wifi_pick_open = ap->open;
     show_wifi_confirm();
@@ -1906,7 +1915,9 @@ esp_err_t ui_start(void)
     page_bandplan_build();
     page_beacons_build();
     page_contests_build();
-    page_radar_build();
+    // The radar page is left out for now: on the 1024x600 panel, scaling its animated GIF every frame
+    // can't keep up (watchdog, teal flashes). page_radar.c / radar.c stay for when it's reworked.
+    // page_radar_build();
     page_gps_build();
     page_settings_build();
     pages_finish();
