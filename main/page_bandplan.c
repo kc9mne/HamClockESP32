@@ -96,7 +96,7 @@ static const band_t s_60m = {
      {"Channel 5", "5403.5"}, {"FT8", "5357"}, {"Modes", "USB, CW, data"}, {"Power", "100 W ERP"},
      {"Licence", "General and Extra"}}};
 
-#define BAR_X 150
+#define BAR_X 184   // clear of the widest range label ("10.100-10.150" ends ~172)
 #define BAR_W (UI_SX(670) - BAR_X)
 #define ROW_H UI_SY(33)
 #define TOP   UI_SY(58)
@@ -253,7 +253,7 @@ static void show_band(const band_t *b)
     while (n < 16 && b->use[n].mode) n++;
     int rows = n > 8 ? (n + 1) / 2 : n;
     lv_obj_t *p = lv_obj_create(s_popup);
-    lv_obj_set_size(p, n > 8 ? 660 : 360, 70 + rows * 28);
+    lv_obj_set_size(p, n > 8 ? 660 : 360, 84 + rows * 28);
     lv_obj_center(p);
     lv_obj_set_style_bg_color(p, lv_color_hex(0x16213A), 0);
     lv_obj_set_style_border_color(p, lv_color_hex(psk_band_colours[b->band]), 0);
@@ -270,10 +270,10 @@ static void show_band(const band_t *b)
     char sub[48];
     snprintf(sub, sizeof(sub), filter ? "kHz, %s privileges" : "kHz - tap to close", lic_names[s_lic]);
     if (s_lic == LIC_EXTRA) snprintf(sub, sizeof(sub), "kHz, Extra: all of it");
-    text(p, &lv_font_montserrat_14, COL_DIM, n > 8 ? 440 : 210, 16, sub);
+    text(p, &lv_font_montserrat_14, COL_DIM, 16, 40, sub);   // own line: the title can be wide
     for (int i = 0; i < n; i++) {
         int col = n > 8 && i >= rows, row = col ? i - rows : i;
-        int x = 16 + col * 330, y = 52 + row * 28;
+        int x = 16 + col * 330, y = 66 + row * 28;
         text(p, &lv_font_montserrat_14, COL_DIM, x, y, b->use[i].mode);
 
         // Normal: white. Partly yours: yellow, showing your part. Not yours: dimmed with a cross.

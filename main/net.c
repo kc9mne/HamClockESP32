@@ -35,6 +35,23 @@ static volatile int s_last_reason;   // why the last attempt failed (WIFI_REASON
 static int s_fails;
 static volatile bool s_no_ax;
 
+// The clock's own esp_wifi_disconnect() (switching network, scanning, going back) produces a
+// disconnect event with reason 8 (ASSOC_LEAVE). That isn't the network's answer, so the event
+// arriving within OWN_DISCONNECT_US of the call is ignored rather than recorded or retried.
+#define OWN_DISCONNECT_US 1500000
+static volatile int64_t s_own_disc_until;
+static void own_disconnect(void)
+{
+    s_own_disc_until = esp_timer_get_time() + OWN_DISCONNECT_US;
+    esp_wifi_disconnect();
+}
+
+// An attempt that hears nothing back for STALL_S is started again (and counts as a failure).
+#define STALL_S 15
+#define REASON_NO_ANSWER (-1)
+static volatile int64_t s_last_event_us;
+static esp_timer_handle_t s_stall_timer;
+
 static void set_wifi6(bool on)
 {
     if (s_no_ax == !on) return;
@@ -69,7 +86,11 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *d = data;
         s_ip[0] = '\0';
-        if (s_ssid[0]) {
+        s_last_event_us = esp_timer_get_time();
+        if (d->reason == WIFI_REASON_ASSOC_LEAVE && esp_timer_get_time() < s_own_disc_until) {
+            s_own_disc_until = 0;
+            if (s_ssid[0]) s_state = NET_CONNECTING;   // whoever disconnected connects again
+        } else if (s_ssid[0]) {
             ESP_LOGW(TAG, "disconnected from %s (reason %d), retrying", s_ssid, d->reason);
             s_last_reason = d->reason;
             bool password_or_missing = d->reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || d->reason == WIFI_REASON_HANDSHAKE_TIMEOUT ||
@@ -105,8 +126,12 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_scanning = false;
         s_scan_done = true;
         ESP_LOGI(TAG, "scan found %d networks", count);
-        if (s_ssid[0] && s_state != NET_CONNECTED) esp_wifi_connect();
+        if (s_ssid[0] && s_state != NET_CONNECTED) {
+            s_last_event_us = esp_timer_get_time();
+            esp_wifi_connect();
+        }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        s_last_event_us = esp_timer_get_time();
         s_last_reason = 0;
         s_fails = 0;
         ip_event_got_ip_t *e = data;
@@ -185,8 +210,25 @@ static void on_switch_timeout(void *arg)
     ESP_LOGW(TAG, "couldn't connect to %s (reason %d); going back to %s", s_ssid, s_fail_reason, s_prev_ssid);
     s_fails = 0;
     set_wifi6(true);   // the previous network worked with it
-    esp_wifi_disconnect();
+    own_disconnect();
     apply_config(s_prev_ssid, s_prev_pass);
+    s_last_event_us = esp_timer_get_time();
+    esp_wifi_connect();
+}
+
+// Every few seconds while connecting: if nothing has come back for STALL_S, try again.
+static void on_stall_check(void *arg)
+{
+    if (s_state != NET_CONNECTING || s_scanning || !s_ssid[0]) return;
+    if (esp_timer_get_time() - s_last_event_us < STALL_S * 1000000LL) return;
+    ESP_LOGW(TAG, "no answer from %s for %d s, trying again", s_ssid, STALL_S);
+    s_last_reason = REASON_NO_ANSWER;
+    if (++s_fails >= FAILS_BEFORE_SWITCH) {
+        s_fails = 0;
+        set_wifi6(s_no_ax);
+    }
+    own_disconnect();
+    s_last_event_us = esp_timer_get_time();
     esp_wifi_connect();
 }
 
@@ -195,6 +237,9 @@ void net_start(void)
     s_scan_lock = xSemaphoreCreateMutex();
     const esp_timer_create_args_t targs = {.callback = on_switch_timeout, .name = "wifi_switch"};
     esp_timer_create(&targs, &s_switch_timer);
+    const esp_timer_create_args_t sargs = {.callback = on_stall_check, .name = "wifi_stall"};
+    esp_timer_create(&sargs, &s_stall_timer);
+    esp_timer_start_periodic(s_stall_timer, 5 * 1000000ULL);
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
@@ -246,6 +291,8 @@ static const char *reason_text(int r)
 {
     switch (r) {
     case 0: return "";
+    case REASON_NO_ANSWER:
+        return "no answer from the network (nothing back for 15 s)";
     case WIFI_REASON_NO_AP_FOUND:
         return "network not found: check the name, and that it has a 2.4 GHz band (the clock can't use 5 GHz)";
     case WIFI_REASON_AUTH_FAIL:
@@ -292,6 +339,7 @@ const char *net_switch_failure(char *ssid, size_t n, int *code)
     strlcpy(ssid, s_fail_ssid, n);
     if (code) *code = s_fail_reason;
     return s_fail_reason ? reason_text(s_fail_reason) : "no answer from the network in time";
+
 }
 const char *net_ip(void) { return s_ip; }
 const char *net_ssid(void) { return s_ssid; }
@@ -330,7 +378,7 @@ bool net_scan_start(void)
     if (s_scanning) return true;
     s_scan_done = false;
     wifi_scan_config_t cfg = {.show_hidden = false};
-    if (s_state == NET_CONNECTING) esp_wifi_disconnect();   // can't scan while a connect is in flight
+    if (s_state == NET_CONNECTING) own_disconnect();   // can't scan while a connect is in flight
     s_scanning = true;
     esp_err_t err = esp_wifi_scan_start(&cfg, false);
     if (err != ESP_OK) {
@@ -364,10 +412,12 @@ void net_connect(const char *ssid, const char *password)
     s_fails = 0;
     set_wifi6(true);   // start each new network with Wi-Fi 6 on
     s_pending = true;
-    esp_wifi_disconnect();
+    own_disconnect();
     s_ip[0] = '\0';
+    s_last_reason = 0;
     s_state = NET_CONNECTING;
     apply_config(ssid, password);
+    s_last_event_us = esp_timer_get_time();
     esp_wifi_connect();
     esp_timer_stop(s_switch_timer);
     esp_timer_start_once(s_switch_timer, SWITCH_TIMEOUT_S * 1000000ULL);

@@ -76,7 +76,9 @@ static void rebuild(void)
             settings_fmt_hm(a, sizeof(a), s->pass.aos);
             settings_fmt_hm(l, sizeof(l), s->pass.los);
             long mins = (long)(s->pass.aos - now + 59) / 60;
-            if (now >= s->pass.aos && now < s->pass.los) {
+            if (now >= s->pass.los) {
+                snprintf(buf, sizeof(buf), "pass over, updating...");   // until sat.c recomputes
+            } else if (now >= s->pass.aos) {
                 snprintf(buf, sizeof(buf), "UP NOW   max %d\xC2\xB0   until %s", (int)(s->pass.max_el + 0.5f), l);
                 st = ST_UP;
             } else if (mins < 60) {
@@ -192,9 +194,9 @@ void page_sats_build(void)
     lv_obj_set_pos(s_table, 10, 42);
     lv_obj_set_size(s_table, DISPLAY_W - 20, DISPLAY_H - 42 - 24);
     lv_table_set_column_count(s_table, NCOLS);
-    lv_table_set_column_width(s_table, C_MAP, 70);
+    lv_table_set_column_width(s_table, C_MAP, 88);   // "Map" on one line inside the cell padding
     lv_table_set_column_width(s_table, C_NAME, 230);
-    lv_table_set_column_width(s_table, C_PASS, DISPLAY_W - 424);   // the rest of the width
+    lv_table_set_column_width(s_table, C_PASS, DISPLAY_W - 442);   // the rest of the width
     lv_table_set_column_width(s_table, C_TRACK, 96);
     lv_table_set_cell_value(s_table, 0, C_MAP, "Map");
     lv_table_set_cell_value(s_table, 0, C_NAME, "Satellite");

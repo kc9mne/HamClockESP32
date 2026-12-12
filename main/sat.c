@@ -267,6 +267,14 @@ static void sat_task(void *arg)
             station_gen = station_generation();
             s_recompute = true;
         }
+        // Also as soon as a satellite's pass is over, so its next one replaces it.
+        if (clock_ok && s_count && !s_recompute && now - last_pass >= 60) {
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            for (int i = 0; i < s_count; i++) {
+                if (s_sats[i].have_pass && s_sats[i].pass.los < now) s_recompute = true;
+            }
+            xSemaphoreGive(s_lock);
+        }
         if (clock_ok && s_count && (s_recompute || now - last_pass >= PASS_EVERY_S)) {
             s_recompute = false;
             compute_passes();

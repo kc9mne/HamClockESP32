@@ -1459,7 +1459,9 @@ static void wifi_status_text(void)
         int code;
         const char *why = net_switch_failure(failed, sizeof(failed), &code);
         if (why) {
-            lv_label_set_text_fmt(s_wifi_status, "Couldn't join %s: %s (code %d).\nBack on %s   %s   %d dBm", failed, why, code,
+            char c[24] = "";
+            if (code > 0) snprintf(c, sizeof(c), " (code %d)", code);
+            lv_label_set_text_fmt(s_wifi_status, "Couldn't join %s: %s%s.\nBack on %s   %s   %d dBm", failed, why, c,
                                   net_ssid(), net_ip(), net_rssi());
         } else {
             lv_label_set_text_fmt(s_wifi_status, "Connected to %s\n%s   %d dBm", net_ssid(), net_ip(), net_rssi());
@@ -1469,8 +1471,10 @@ static void wifi_status_text(void)
     case NET_CONNECTING: {
         int code;
         const char *why = net_last_error(&code);
-        if (why[0]) lv_label_set_text_fmt(s_wifi_status, "Connecting to %s%s...\nLast try: %s (code %d)", net_ssid(),
-                                          net_wifi6_off() ? " without Wi-Fi 6" : "", why, code);
+        char c[24] = "";
+        if (code > 0) snprintf(c, sizeof(c), " (code %d)", code);
+        if (why[0]) lv_label_set_text_fmt(s_wifi_status, "Connecting to %s%s...\nLast try: %s%s", net_ssid(),
+                                          net_wifi6_off() ? " without Wi-Fi 6" : "", why, c);
         else lv_label_set_text_fmt(s_wifi_status, "Connecting to %s...", net_ssid());
         break;
     }
@@ -1643,7 +1647,9 @@ static void open_wifi_dialog(lv_event_t *e)
     lv_obj_set_size(s_wifi_list, 488, 290);
     lv_obj_set_pos(s_wifi_list, 16, 116);
     lv_obj_set_style_bg_color(s_wifi_list, lv_color_hex(0x0F182B), 0);
-    start_wifi_scan(NULL);
+    // Scanning interrupts a connection attempt, so don't start one by itself mid-attempt.
+    if (net_state() != NET_CONNECTING) start_wifi_scan(NULL);
+    else lv_list_add_text(s_wifi_list, "Connecting... tap Scan to look for other networks");
     s_wifi_timer = lv_timer_create(wifi_poll, 300, NULL);
 }
 
